@@ -25,7 +25,7 @@ int ResultList::RowCount() const {
 
 COLORREF ResultList::RowColor(int row) const {
     if (row == m_current) return COLOR_CURRENT;
-    if (static_cast<size_t>(row) >= m_tracker->Results().size()) return COLOR_NONE;
+    if (!m_tracker->IsAnalyzed(row)) return COLOR_NONE;
     return m_tracker->Found()[row] ? COLOR_OK : COLOR_ERROR;
 }
 
@@ -35,7 +35,7 @@ void ResultList::GetCellText(int row, int col, wchar_t* buf, int len) const {
     const auto& results = m_tracker->Results();
     if (col == 0) {
         text = std::to_wstring(m_tracker->RangeStart() + row);
-    } else if (static_cast<size_t>(row) < results.size()) {
+    } else if (m_tracker->IsAnalyzed(row)) {
         const cv::Rect2d& r = results[row];
         double v = col == 1 ? r.x : col == 2 ? r.y : col == 3 ? r.width : r.height;
         text = std::format(L"{:.2f}", v);

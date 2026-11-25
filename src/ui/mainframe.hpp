@@ -37,7 +37,11 @@ enum class IDC_Button : int {
     SgOrderCombo,
     NumericData,
     Pretrack,
-    EditResult
+    EditResult,
+    RangeCombo,
+    RangeSet,
+    RangeFrames,
+    RangeClear
 };
 
 // SGフィルタの強さ

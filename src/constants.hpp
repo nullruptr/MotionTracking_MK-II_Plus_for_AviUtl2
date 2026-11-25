@@ -13,6 +13,10 @@ namespace constants {
 inline constexpr const wchar_t* track_method[] = { L"MIL", L"KCF", L"CSRT", L"DaSiamRPN", L"Nano", L"Vit" };
 inline constexpr int METHOD_N = sizeof(track_method) / sizeof(track_method[0]);
 
+// 解析区間の指定方法
+inline constexpr const wchar_t* range_mode[] = { L"All", L"Selected Range", L"Selected Object" };
+inline constexpr int RANGE_MODE_N = sizeof(range_mode) / sizeof(range_mode[0]);
+
 enum class IDC_Menu : UINT {
     ExportCSV    = 3001,
     ExportObject = 3002,

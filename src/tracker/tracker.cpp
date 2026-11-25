@@ -24,25 +24,40 @@ void Tracker::SetBox(cv::Rect2d box) {
 }
 
 void Tracker::SetResult(int pos, const cv::Rect2d& rect) {
-    if (pos < 0 || static_cast<size_t>(pos) >= m_track_result.size()) return;
+    if (pos < 0) return;
+    // 範囲の長さまで広げる。四角のないフレームは空の四角
+    size_t n = std::max<size_t>(pos + 1, std::max(0, m_range.end - m_range.start + 1));
+    if (m_track_result.size() < n) {
+        m_track_result.resize(n);
+        m_track_found.resize(n, false);
+    }
     m_track_result[pos] = rect;
     m_track_found[pos]  = true;
 }
 
 RangeResult Tracker::GetSelectRange(EDIT_HANDLE* edit_handle) {
-    RangeResult range;
-    edit_handle->call_edit_section_param(&range, [](void* param, EDIT_SECTION* edit) {
-        auto* r = static_cast<RangeResult*>(param);
-        r->start = edit->info->select_range_start;
-        r->end = edit->info->select_range_end;
+    struct Param { RangeResult range; int mode; } p{ {}, m_rangeMode };
+    edit_handle->call_edit_section_param(&p, [](void* param, EDIT_SECTION* edit) {
+        auto* p = static_cast<Param*>(param);
+        auto* r = &p->range;
+        if (p->mode == 1) {
+            r->start = edit->info->select_range_start;
+            r->end = edit->info->select_range_end;
+        } else if (p->mode == 2) {
+            if (OBJECT_HANDLE obj = edit->get_focus_object()) {
+                OBJECT_LAYER_FRAME olf = edit->get_object_layer_frame(obj);
+                r->start = olf.start;
+                r->end = olf.end;
+            }
+        }
 
-        // 範囲が選択されていないとき、0~最大フレームを取得
+        // 取得できないとき、0~最大フレームを取得
         if (r->start == -1 && r->end == -1) {
             r->start = 0;
             r->end = edit->info->frame_max;
         }
     });
-    return range;
+    return p.range;
 }
 
 bool Tracker::SelectObject(EDIT_HANDLE* edit_handle, int hueValue, double wndScale) {
@@ -55,8 +70,8 @@ bool Tracker::SelectObject(EDIT_HANDLE* edit_handle, int hueValue, double wndSca
     bool prevSelectObj = m_selectObj;
 
 
-    // フレーム選択範囲を取得
-    m_range = GetSelectRange(edit_handle);
+    // 未確定なら現在の範囲を使う (対象確定時に確定)
+    if (!m_rangeSet) m_range = GetSelectRange(edit_handle);
 
     logger->info(logger, std::format(L"range: start={}, end={}", m_range.start, m_range.end).c_str());
 
@@ -143,12 +158,14 @@ bool Tracker::SelectObject(EDIT_HANDLE* edit_handle, int hueValue, double wndSca
             HWND hwnd = FindWindowA(nullptr, "Object Selection");
             if (hwnd && GetForegroundWindow() == hwnd) {
                 PostMessage(hwnd, WM_CLOSE, 0, 0);
+                if (m_selectObj) m_rangeSet = true;
                 return m_selectObj;
             }
         }
 
         // × で結果格納
         if (!static_cast<bool>(cv::getWindowProperty("Object Selection", cv::WND_PROP_VISIBLE))) {
+            if (m_selectObj) m_rangeSet = true;
             return m_selectObj;  // 選択していれば true、していなければ false
         }
     }
@@ -464,6 +481,7 @@ void Tracker::Clear(ClearMode mode) {
     if (mode == ClearMode::Full) { // ClearResult が押されたとき
         m_boundingBox = {};
         m_selectObj   = false;
+        ClearRange();
         m_image.release();
     }
 }

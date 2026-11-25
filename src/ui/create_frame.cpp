@@ -87,6 +87,79 @@ void MainFrame::CreateControls() {
 
     y_pos += item_height + DIP(30);
 
+    // Range
+    HWND label_range = CreateWindowEx(
+        0,
+        WC_STATIC,
+        config->translate(config, L"Range"),
+        WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
+        DIP(10), y_pos, DIP(100), item_height,
+        m_hwnd,
+        (HMENU)-1,
+        m_hInst,
+        nullptr);
+    SendMessage(label_range, WM_SETFONT, (WPARAM)hfont, TRUE);
+
+    HWND combo_range = CreateWindowEx(
+        0,
+        WC_COMBOBOX,
+        nullptr,
+        WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+        DIP(95), y_pos, DIP(180), DIP(200),
+        m_hwnd,
+        (HMENU)IDC_Button::RangeCombo,
+        m_hInst,
+        nullptr);
+    SendMessage(combo_range, WM_SETFONT, (WPARAM)hfont, TRUE);
+    for (int i = 0; i < RANGE_MODE_N; i++) {
+        SendMessage(combo_range, CB_ADDSTRING, 0, (LPARAM)range_mode[i]);
+    }
+    SendMessage(combo_range, CB_SETCURSEL, 1, 0); // Default to Selected Range
+
+    y_pos += item_height + DIP(5);
+
+    HWND button_range_set = CreateWindowEx(
+        0,
+        WC_BUTTON,
+        config->translate(config, L"Set"),
+        WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
+        DIP(10), y_pos, DIP(300), item_height,
+        m_hwnd,
+        (HMENU)IDC_Button::RangeSet,
+        m_hInst,
+        nullptr);
+    SendMessage(button_range_set, WM_SETFONT, (WPARAM)hfont, TRUE);
+
+    y_pos += item_height + DIP(5);
+
+    HWND label_range_frames = CreateWindowEx(
+        0,
+        WC_STATIC,
+        L"Frame: -",
+        WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
+        DIP(10), y_pos, DIP(300), item_height,
+        m_hwnd,
+        (HMENU)IDC_Button::RangeFrames,
+        m_hInst,
+        nullptr);
+    SendMessage(label_range_frames, WM_SETFONT, (WPARAM)hfont, TRUE);
+
+    y_pos += item_height + DIP(5);
+
+    HWND button_range_clear = CreateWindowEx(
+        0,
+        WC_BUTTON,
+        config->translate(config, L"Clear Range"),
+        WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
+        DIP(10), y_pos, DIP(300), item_height,
+        m_hwnd,
+        (HMENU)IDC_Button::RangeClear,
+        m_hInst,
+        nullptr);
+    SendMessage(button_range_clear, WM_SETFONT, (WPARAM)hfont, TRUE);
+
+    y_pos += item_height + DIP(15);
+
     // Tracking Method ラベルを作成
     HWND label_track = CreateWindowEx(
         0,

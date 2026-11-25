@@ -71,7 +71,7 @@ public:
     bool SelectObject(EDIT_HANDLE* edit, int hueValue, double wndScale);
     // 指定位置の結果を書き換える
     void SetResult(int pos, const cv::Rect2d& rect);
-    // フレーム選択範囲を取得 (未選択なら 0~最大フレーム)
+    // 現在の Range モードで範囲を取得 (取れなければ 0~最大フレーム)
     RangeResult GetSelectRange(EDIT_HANDLE* edit);
     // トラッキング結果をトラックバー付きウィンドウでプレビュー表示
     void ShowResultWindow(EDIT_HANDLE* edit, double wndScale);
@@ -79,8 +79,17 @@ public:
     const std::vector<cv::Rect2d>& Results()    const { return m_track_result; }
     const std::vector<bool>&       Found()      const { return m_track_found; }
     bool HasResult()  const { return !m_track_result.empty(); }
+    // 四角がある (解析済みか、編集で置いた) フレームか
+    bool IsAnalyzed(int pos) const {
+        return pos >= 0 && static_cast<size_t>(pos) < m_track_result.size() && !m_track_result[pos].empty();
+    }
     int  RangeStart() const { return m_range.start; }
     int  RangeEnd()   const { return m_range.end; }
+    void SetRange(const RangeResult& r) { m_range = r; }
+    void SetRangeMode(int mode) { m_rangeMode = mode; }
+    bool RangeIsSet() const { return m_rangeSet; }
+    void CommitRange(EDIT_HANDLE* edit) { m_range = GetSelectRange(edit); m_rangeSet = true; }
+    void ClearRange() { m_range = {}; m_rangeSet = false; }
     PreTrackSettings& PreTrackParams() { return m_pretrack; }
 
     // 解析情報をプログレスバーに渡すため
@@ -95,6 +104,8 @@ private:
     // ShowResultWindow のトラックバーコールバック (引数固定のため、static)
     static void OnResultTrackbarChange(int pos, void* userdata);
     RangeResult m_range;
+    int  m_rangeMode = 1; // range_mode の添字
+    bool m_rangeSet  = false;
     PreTrackSettings m_pretrack;
     // モデル選択
     cv::Ptr<cv::Tracker> CreateTracker(TrackingMethod method);

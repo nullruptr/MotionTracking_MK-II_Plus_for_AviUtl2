@@ -99,6 +99,8 @@ MainFrame::MainFrame(HINSTANCE hInst, HOST_APP_TABLE* host, EDIT_HANDLE* edit_ha
 // (cv::waitKey等のメッセージポンプ経由の再入を防ぐため、OSレベルでクリックイベント自体を発生させないようにする)
 static void EnableOperationButtons(HWND hwnd, BOOL enable) {
     static const IDC_Button targets[] = {
+        IDC_Button::RangeSet,
+        IDC_Button::RangeClear,
         IDC_Button::Pretrack,
         IDC_Button::SelectObject,
         IDC_Button::Analyze,
@@ -114,6 +116,24 @@ static void EnableOperationButtons(HWND hwnd, BOOL enable) {
     // Export Object File 等のポップアップメニューを出す File ボタン、Info ボタンも一緒に無効化
     EnableWindow(GetDlgItem(hwnd, (int)IDC_Toolbar::File), enable);
     EnableWindow(GetDlgItem(hwnd, (int)IDC_Toolbar::Info), enable);
+}
+
+static void UpdateRangeLabel(HWND hwnd, const Tracker& t) {
+    wchar_t buf[64] = L"Frame: -";
+    if (t.RangeIsSet()) swprintf_s(buf, L"Frame: %d ~ %d", t.RangeStart(), t.RangeEnd());
+    SetWindowText(GetDlgItem(hwnd, (int)IDC_Button::RangeFrames), buf);
+}
+
+// 確定済みの範囲と現在の範囲が違う場合、続行確認
+static bool ConfirmRange(HWND hwnd, Tracker& t, EDIT_HANDLE* edit) {
+    if (!t.RangeIsSet()) return true;
+    RangeResult cur = t.GetSelectRange(edit);
+    if (cur.start == t.RangeStart() && cur.end == t.RangeEnd()) return true;
+    wchar_t msg[256];
+    swprintf_s(msg, L"%ls\n\nSet: %d ~ %d\nCurrent: %d ~ %d",
+        config->translate(config, L"The analysis range has changed. Continue?"),
+        t.RangeStart(), t.RangeEnd(), cur.start, cur.end);
+    return MessageBoxW(hwnd, msg, L"Operation Error", MB_YESNO | MB_ICONWARNING) == IDYES;
 }
 
 // コンボボックスの現在選択されている項目の文字列を数値として取得する
@@ -357,15 +377,29 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     SetFocus(nullptr);
                     return 0;
                 }
+                case IDC_Button::RangeCombo: {
+                    if (HIWORD(wparam) != CBN_SELCHANGE) return 0;
+                    self->m_tracker.SetRangeMode((int)SendMessage((HWND)lparam, CB_GETCURSEL, 0, 0));
+                    SetFocus(nullptr);
+                    return 0;
+                }
+                case IDC_Button::RangeSet:
+                    self->m_tracker.CommitRange(self->m_edit_handle);
+                    UpdateRangeLabel(hwnd, self->m_tracker);
+                    SetFocus(nullptr);
+                    return 0;
+                case IDC_Button::RangeClear:
+                    self->m_tracker.ClearRange();
+                    UpdateRangeLabel(hwnd, self->m_tracker);
+                    SetFocus(nullptr);
+                    return 0;
                 case IDC_Button::EditResult:
                 {
-                    EnableOperationButtons(hwnd, FALSE);
-                    if (!self->m_tracker.HasResult()) {
-                        MessageBoxA(nullptr, "No tracking result found", "Operational Error", MB_OK);
+                    if (!ConfirmRange(hwnd, self->m_tracker, self->m_edit_handle)) {
                         SetFocus(nullptr);
-                        EnableOperationButtons(hwnd, TRUE);
                         return 0;
                     }
+                    EnableOperationButtons(hwnd, FALSE);
                     // 閉じると WM_APP_EDITRESULT_CLOSED でボタンが戻る
                     int method = static_cast<int>(SendMessage(GetDlgItem(hwnd, (int)IDC_Button::TrackingMethodCombo), CB_GETCURSEL, 0, 0));
                     if (!EditResult::Create(hwnd, &self->m_tracker, self->m_hInst, self->m_edit_handle, self->m_hueValue, self->m_wndScale, method)) {
@@ -402,12 +436,17 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     EnableOperationButtons(hwnd, FALSE);
                     logger->info(logger, L"SelectObject: start");
                     self->m_tracker.SelectObject(self->m_edit_handle, self->m_hueValue, self->m_wndScale);
+                    UpdateRangeLabel(hwnd, self->m_tracker);
                     SetFocus(nullptr);
                     EnableOperationButtons(hwnd, TRUE);
                     return 0;
                 }
                 case IDC_Button::Analyze:
                 {
+                    if (!ConfirmRange(hwnd, self->m_tracker, self->m_edit_handle)) {
+                        SetFocus(nullptr);
+                        return 0;
+                    }
                     EnableOperationButtons(hwnd, FALSE);
                     int sel = SendMessage(GetDlgItem(hwnd, (int)IDC_Button::TrackingMethodCombo),
                          CB_GETCURSEL, 0, 0);
@@ -495,6 +534,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                 {
                     EnableOperationButtons(hwnd, FALSE);
                     self->m_tracker.Clear();
+                    UpdateRangeLabel(hwnd, self->m_tracker);
                     MessageBoxW(hwnd, L"Selection states, results and image cache reseted", L"INFO", MB_OK);
                     EnableOperationButtons(hwnd, TRUE);
                     return 0;

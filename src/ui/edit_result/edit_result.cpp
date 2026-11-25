@@ -49,8 +49,11 @@ int EditResult::LabelWidth() const {
     return utils::FromDIP(64, m_dpi);
 }
 
+// 選択範囲か、解析済みの数の多い方
 int EditResult::LastPos() const {
-    return std::max(0, static_cast<int>(m_tracker->Results().size()) - 1);
+    int analyzed = static_cast<int>(m_tracker->Results().size());
+    int range    = m_tracker->RangeEnd() - m_tracker->RangeStart() + 1;
+    return std::max(0, std::max(analyzed, range) - 1);
 }
 
 // 再生のタイマー間隔。FPS と倍率から計算
@@ -84,9 +87,6 @@ void EditResult::Goto(int pos) {
     ShowFrame(pos);
 }
 
-// 再生・解析を開始したボタンを ■ にし、それ以外のボタンを無効にする
-// 再生中は、折り返して逆方向に進んでいても、■ は開始したボタンのまま
-// 再生中は、モードのボタンだけ変更できる
 void EditResult::UpdateButtons() {
     SetWindowTextW(m_buttons[BTN_PLAY_BACK], m_playOrigin < 0 ? L"■" : BTN_TEXT[BTN_PLAY_BACK]);
     SetWindowTextW(m_buttons[BTN_PLAY_FWD],  m_playOrigin > 0 ? L"■" : BTN_TEXT[BTN_PLAY_FWD]);
@@ -280,23 +280,23 @@ cv::Point2d EditResult::ToImage(POINT p, const View& v) const {
 
 // つまむ場所の判定
 EditResult::Hit EditResult::HitTest(POINT p) const {
-    const auto& results = m_tracker->Results();
-    if (m_frame.empty() || m_pos < 0 || static_cast<size_t>(m_pos) >= results.size()) return HIT_NONE;
+    if (m_frame.empty()) return HIT_NONE;
     View v = GetView();
+    RECT img = { v.x, v.top + v.y, v.x + v.w, v.top + v.y + v.h };
 
-    if (!m_tracker->Found()[m_pos]) {
-        // 解析できなかったフレームは、画像上のどこでも描き直せる
-        RECT img = { v.x, v.top + v.y, v.x + v.w, v.top + v.y + v.h };
+    // 四角がないフレームは、画像上のどこでも描ける
+    if (!m_tracker->IsAnalyzed(m_pos) || !m_tracker->Found()[m_pos]) {
         return PtInRect(&img, p) ? HIT_EMPTY : HIT_NONE;
     }
 
-    RECT r = ToView(results[m_pos], v, v.top);
+    RECT r = ToView(m_tracker->Results()[m_pos], v, v.top);
     int rad = utils::FromDIP(8, m_dpi);
     POINT corners[4] = { { r.left, r.top }, { r.right, r.top }, { r.right, r.bottom }, { r.left, r.bottom } };
     for (int i = 0; i < 4; i++) {
         if (std::abs(p.x - corners[i].x) <= rad && std::abs(p.y - corners[i].y) <= rad) return static_cast<Hit>(i);
     }
-    return PtInRect(&r, p) ? HIT_INSIDE : HIT_NONE;
+    if (PtInRect(&r, p)) return HIT_INSIDE;
+    return PtInRect(&img, p) ? HIT_EMPTY : HIT_NONE;
 }
 
 void EditResult::OnMouseDown(POINT p) {
@@ -306,7 +306,8 @@ void EditResult::OnMouseDown(POINT p) {
 
     View v = GetView();
     cv::Point2d ip = ToImage(p, v);
-    cv::Rect2d r = m_tracker->Results()[m_pos];
+    cv::Rect2d r;
+    if (h != HIT_EMPTY) r = m_tracker->Results()[m_pos];
     if (h == HIT_INSIDE) {
         m_drag   = Drag::Move;
         m_anchor = ip - r.tl();
@@ -326,13 +327,14 @@ void EditResult::OnMouseMove(POINT p) {
     if (m_drag == Drag::None) return;
     View v = GetView();
     cv::Point2d ip = ToImage(p, v);
-    cv::Rect2d r = m_tracker->Results()[m_pos];
+    cv::Rect2d r;
 
     if (m_drag == Drag::Corner) {
         r = cv::Rect2d(std::min(m_anchor.x, ip.x), std::min(m_anchor.y, ip.y),
                        std::abs(ip.x - m_anchor.x), std::abs(ip.y - m_anchor.y));
         if (r.width < 1 || r.height < 1) return;
     } else {
+        r = m_tracker->Results()[m_pos];
         r.x = std::clamp(ip.x - m_anchor.x, 0.0, m_frame.cols - r.width);
         r.y = std::clamp(ip.y - m_anchor.y, 0.0, m_frame.rows - r.height);
     }
@@ -345,7 +347,7 @@ void EditResult::OnMouseMove(POINT p) {
 void EditResult::DrawResult(HDC hdc, const View& v) {
     const auto& results = m_tracker->Results();
     const auto& found   = m_tracker->Found();
-    if (m_pos < 0 || static_cast<size_t>(m_pos) >= results.size()) return;
+    if (!m_tracker->IsAnalyzed(m_pos)) return;
 
     SetBkMode(hdc, TRANSPARENT);
     HGDIOBJ old_font = SelectObject(hdc, m_font);
@@ -578,6 +580,9 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     dlg->m_hueValue    = hueValue;
     dlg->m_parent      = parent;
     dlg->m_dpi         = GetDpiForWindow(parent);
+
+    // 結果も確定範囲もなければ、今の範囲を使う
+    if (!tracker->HasResult() && !tracker->RangeIsSet()) tracker->SetRange(tracker->GetSelectRange(edit_handle));
 
     // Wnd Scale が有効ならモニタに対する割合
     // 無効ならプロジェクトの解像度で表示する。
