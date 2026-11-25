@@ -87,6 +87,20 @@ void MainFrame::CreateControls() {
 
     y_pos += item_height + DIP(30);
 
+    int x_off = 0;
+    auto X = [&](int dip) { return x_off + DIP(dip); };
+    // 列を右へ移動し、y を指定位置に戻す
+    auto ShiftColumn = [&](int dx_dip, int y) { x_off += DIP(dx_dip); y_pos = y; };
+    auto AddHeader = [&](const wchar_t* text) {
+        HWND h = CreateWindowEx(0, WC_STATIC, text, WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
+            X(10), y_pos, DIP(300), item_height, m_hwnd, (HMENU)-1, m_hInst, nullptr);
+        SendMessage(h, WM_SETFONT, (WPARAM)hfont, TRUE);
+        y_pos += item_height + DIP(5);
+    };
+
+    const int y_settings = y_pos;
+    AddHeader(config->translate(config, L"▼ Analyze Settings"));
+
     // Range
     HWND label_range = CreateWindowEx(
         0,
@@ -373,13 +387,16 @@ void MainFrame::CreateControls() {
 
     y_pos += item_height + DIP(5);
 
+    ShiftColumn(320, y_settings);
+    AddHeader(config->translate(config, L"▼ Insert Settings"));
+
     // As Sub-filter/部分フィルター? チェックボックスを作成
     HWND check_sub_filter = CreateWindowEx(
         0,
         WC_BUTTON,
         config->translate(config, L"As Sub-filter/部分フィルタ?"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        DIP(10), y_pos, DIP(300), item_height,
+        X(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::AsSubFilter,
         m_hInst,
@@ -394,7 +411,7 @@ void MainFrame::CreateControls() {
         WC_BUTTON,
         config->translate(config, L"Invert Position"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        DIP(10), y_pos, DIP(300), item_height,
+        X(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::InvertPosition,
         m_hInst,
@@ -409,7 +426,7 @@ void MainFrame::CreateControls() {
         WC_BUTTON,
         config->translate(config, L"Ignore Aspect Ratio"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        DIP(10), y_pos, DIP(300), item_height,
+        X(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::IgnoreAspectRatio,
         m_hInst,
@@ -425,7 +442,7 @@ void MainFrame::CreateControls() {
         WC_BUTTON,
         config->translate(config, L"Smooth (Savitzky–Golay filter)"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        DIP(10), y_pos, DIP(300), item_height,
+        X(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::SmoothEnable,
         m_hInst,
@@ -441,7 +458,7 @@ void MainFrame::CreateControls() {
         WC_STATIC,
         config->translate(config, L"Strength"),
         WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-        DIP(10), y_pos, DIP(100), item_height,
+        X(10), y_pos, DIP(100), item_height,
         m_hwnd,
         (HMENU)-1,
         m_hInst,
@@ -454,7 +471,7 @@ void MainFrame::CreateControls() {
         WC_COMBOBOX,
         nullptr,
         WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
-        DIP(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
+        X(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
         m_hwnd,
         (HMENU)IDC_Button::SgStrengthCombo,
         m_hInst,
@@ -474,7 +491,7 @@ void MainFrame::CreateControls() {
         WC_STATIC,
         config->translate(config, L"Window"),
         WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-        DIP(10), y_pos, DIP(100), item_height,
+        X(10), y_pos, DIP(100), item_height,
         m_hwnd,
         (HMENU)-1,
         m_hInst,
@@ -487,7 +504,7 @@ void MainFrame::CreateControls() {
         WC_COMBOBOX,
         nullptr,
         WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
-        DIP(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
+        X(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
         m_hwnd,
         (HMENU)IDC_Button::SgWindowCombo,
         m_hInst,
@@ -507,7 +524,7 @@ void MainFrame::CreateControls() {
         WC_STATIC,
         config->translate(config, L"Polyorder"),
         WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-        DIP(10), y_pos, DIP(100), item_height,
+        X(10), y_pos, DIP(100), item_height,
         m_hwnd,
         (HMENU)-1,
         m_hInst,
@@ -520,7 +537,7 @@ void MainFrame::CreateControls() {
         WC_COMBOBOX,
         nullptr,
         WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
-        DIP(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
+        X(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
         m_hwnd,
         (HMENU)IDC_Button::SgOrderCombo,
         m_hInst,
@@ -540,7 +557,7 @@ void MainFrame::CreateControls() {
         WC_BUTTON,
         config->translate(config, L"Numeric Data"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        DIP(10), y_pos, DIP(300), item_height,
+        X(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::NumericData,
         m_hInst,
@@ -555,7 +572,7 @@ void MainFrame::CreateControls() {
         WC_BUTTON,
         config->translate(config, L"Insert Object"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        DIP(10), y_pos, DIP(300), item_height,
+        X(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::InsertObject,
         m_hInst,

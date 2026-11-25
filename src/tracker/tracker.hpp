@@ -88,6 +88,7 @@ public:
     void SetRange(const RangeResult& r) { m_range = r; }
     void SetRangeMode(int mode) { m_rangeMode = mode; }
     bool RangeIsSet() const { return m_rangeSet; }
+    bool HasSelection() const { return m_selectObj; }
     void CommitRange(EDIT_HANDLE* edit) { m_range = GetSelectRange(edit); m_rangeSet = true; }
     void ClearRange() { m_range = {}; m_rangeSet = false; }
     PreTrackSettings& PreTrackParams() { return m_pretrack; }

@@ -124,14 +124,24 @@ static void UpdateRangeLabel(HWND hwnd, const Tracker& t) {
     SetWindowText(GetDlgItem(hwnd, (int)IDC_Button::RangeFrames), buf);
 }
 
-// 確定済みの範囲と現在の範囲が違う場合、続行確認
+// 範囲が未設定、または確定済みの範囲と現在の範囲が違う場合、続行確認
 static bool ConfirmRange(HWND hwnd, Tracker& t, EDIT_HANDLE* edit) {
-    if (!t.RangeIsSet()) return true;
     RangeResult cur = t.GetSelectRange(edit);
+    if (!t.RangeIsSet()) {
+        if (!t.HasSelection()) return true;
+        wchar_t msg[256];
+        swprintf_s(msg, L"%ls\n\nFrame: %d ~ %d",
+            config->translate(config, L"The analysis range is not set.\nDo you want to continue with the current range?"),
+            cur.start, cur.end);
+        if (MessageBoxW(hwnd, msg, L"Operation Error", MB_YESNO | MB_ICONWARNING) != IDYES) return false;
+        t.CommitRange(edit);
+        UpdateRangeLabel(hwnd, t);
+        return true;
+    }
     if (cur.start == t.RangeStart() && cur.end == t.RangeEnd()) return true;
     wchar_t msg[256];
     swprintf_s(msg, L"%ls\n\nSet: %d ~ %d\nCurrent: %d ~ %d",
-        config->translate(config, L"The analysis range has changed. Continue?"),
+        config->translate(config, L"The analysis range has changed.\nAre you sure you want to continue?"),
         t.RangeStart(), t.RangeEnd(), cur.start, cur.end);
     return MessageBoxW(hwnd, msg, L"Operation Error", MB_YESNO | MB_ICONWARNING) == IDYES;
 }
