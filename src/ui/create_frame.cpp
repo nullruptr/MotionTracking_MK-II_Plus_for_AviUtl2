@@ -390,18 +390,35 @@ void MainFrame::CreateControls() {
     ShiftColumn(320, y_settings);
     AddHeader(config->translate(config, L"▼ Insert Settings"));
 
-    // As Sub-filter/部分フィルター? チェックボックスを作成
-    HWND check_sub_filter = CreateWindowEx(
+    // Type ラベルを作成
+    HWND label_type = CreateWindowEx(
         0,
-        WC_BUTTON,
-        config->translate(config, L"As Sub-filter/部分フィルタ?"),
-        WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        X(10), y_pos, DIP(300), item_height,
+        WC_STATIC,
+        config->translate(config, L"Type"),
+        WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
+        X(10), y_pos, DIP(80), item_height,
         m_hwnd,
-        (HMENU)IDC_Button::AsSubFilter,
+        (HMENU)-1,
         m_hInst,
         nullptr);
-    SendMessage(check_sub_filter, WM_SETFONT, (WPARAM)hfont, TRUE);
+    SendMessage(label_type, WM_SETFONT, (WPARAM)hfont, TRUE);
+
+    // Type コンボボックスを作成
+    HWND combo_type = CreateWindowEx(
+        0,
+        WC_COMBOBOX,
+        nullptr,
+        WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+        X(95), y_pos, DIP(300), DIP(200),
+        m_hwnd,
+        (HMENU)IDC_Button::InsertTypeCombo,
+        m_hInst,
+        nullptr);
+    SendMessage(combo_type, WM_SETFONT, (WPARAM)hfont, TRUE);
+    for (int i = 0; i < INSERT_TYPE_N; i++) {
+        SendMessage(combo_type, CB_ADDSTRING, 0, (LPARAM)insert_type[i]);
+    }
+    SendMessage(combo_type, CB_SETCURSEL, 0, 0); // 既定は Graphic
 
     y_pos += item_height + DIP(5);
 

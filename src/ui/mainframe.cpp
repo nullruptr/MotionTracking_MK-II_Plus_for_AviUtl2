@@ -170,6 +170,16 @@ static bool ValidateSmoothSettings(HWND hwnd, bool enable, int window, int polyo
     return false;
 }
 
+// 出力タイプを取得し、未実装なら false
+static bool GetInsertType(HWND hwnd, InsertType& type) {
+    type = static_cast<InsertType>(SendMessage(GetDlgItem(hwnd, (int)IDC_Button::InsertTypeCombo), CB_GETCURSEL, 0, 0));
+    if (type == InsertType::Graphic || type == InsertType::SubFilter) return true;
+    MessageBoxW(hwnd,
+        config->translate(config, L"This type is not implemented yet."),
+        L"Operation Error", MB_OK | MB_ICONWARNING);
+    return false;
+}
+
 LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     MainFrame* self = nullptr;
 
@@ -259,9 +269,10 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                         return 0;
                     }
 
+                    InsertType type;
                     bool smoothEnable; int smoothWindow, smoothPolyorder;
                     GetSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder);
-                    if (!ValidateSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder)) {
+                    if (!GetInsertType(hwnd, type) || !ValidateSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder)) {
                         EnableOperationButtons(hwnd, TRUE);
                         return 0;
                     }
@@ -282,7 +293,6 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
 
                     bool ignoreAspectRatio = (bool)GetWindowLongPtr(GetDlgItem(hwnd, (int)IDC_Button::IgnoreAspectRatio), GWLP_USERDATA);
                     bool invertPosition = (bool)GetWindowLongPtr(GetDlgItem(hwnd, (int)IDC_Button::InvertPosition), GWLP_USERDATA);
-                    bool asSubFilter = (bool)GetWindowLongPtr(GetDlgItem(hwnd, (int)IDC_Button::AsSubFilter), GWLP_USERDATA);
                     bool ok = InsertObject::ExportToFile(
                         self->m_tracker.Results(),
                         self->m_tracker.Found(),
@@ -291,7 +301,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                         filepath,
                         ignoreAspectRatio,
                         invertPosition,
-                        asSubFilter,
+                        type == InsertType::SubFilter,
                         smoothEnable,
                         smoothWindow,
                         smoothPolyorder
@@ -357,7 +367,6 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
             }
             // ウィンドウコントロールからのコマンド
             switch (static_cast<IDC_Button>(LOWORD(wparam))) {
-                case IDC_Button::AsSubFilter:
                 case IDC_Button::InvertPosition:
                 case IDC_Button::IgnoreAspectRatio:
                 case IDC_Button::SmoothEnable: {
@@ -393,6 +402,9 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     SetFocus(nullptr);
                     return 0;
                 }
+                case IDC_Button::InsertTypeCombo:
+                    if (HIWORD(wparam) == CBN_SELCHANGE) SetFocus(nullptr);
+                    return 0;
                 case IDC_Button::RangeSet:
                     self->m_tracker.CommitRange(self->m_edit_handle);
                     UpdateRangeLabel(hwnd, self->m_tracker);
@@ -512,10 +524,10 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     }
                     bool ignoreAspectRatio = (bool)GetWindowLongPtr(GetDlgItem(hwnd, (int)IDC_Button::IgnoreAspectRatio), GWLP_USERDATA);
                     bool invertPosition = (bool)GetWindowLongPtr(GetDlgItem(hwnd, (int)IDC_Button::InvertPosition), GWLP_USERDATA);
-                    bool asSubFilter = (bool)GetWindowLongPtr(GetDlgItem(hwnd, (int)IDC_Button::AsSubFilter), GWLP_USERDATA);
+                    InsertType type;
                     bool smoothEnable; int smoothWindow, smoothPolyorder;
                     GetSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder);
-                    if (!ValidateSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder)) {
+                    if (!GetInsertType(hwnd, type) || !ValidateSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder)) {
                         SetFocus(nullptr);
                         EnableOperationButtons(hwnd, TRUE);
                         return 0;
@@ -527,7 +539,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                         self->m_edit_handle,
                         ignoreAspectRatio,
                         invertPosition,
-                        asSubFilter,
+                        type == InsertType::SubFilter,
                         smoothEnable,
                         smoothWindow,
                         smoothPolyorder

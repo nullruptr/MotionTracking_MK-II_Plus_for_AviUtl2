@@ -28,7 +28,7 @@ enum class IDC_Button : int {
     HueValue,
     WndScale,
     ViewResult,
-    AsSubFilter,
+    InsertTypeCombo,
     InvertPosition,
     IgnoreAspectRatio,
     SmoothEnable,
