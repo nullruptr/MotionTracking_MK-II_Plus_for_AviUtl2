@@ -38,6 +38,20 @@ public:
         int  smoothWindow = 5,
         int  smoothPolyorder = 2
     );
+    // 選択中オブジェクトかその複製に追跡結果を適用し、失敗時は理由を返す
+    static const wchar_t* ApplyToSelected(
+        const std::vector<cv::Rect2d>& results,
+        const std::vector<bool>& found,
+        int rangeStart,
+        EDIT_HANDLE* edit,
+        bool ignoreAspectRatio,
+        bool invertPosition,
+        bool smoothEnable,
+        int  smoothWindow,
+        int  smoothPolyorder,
+        bool createNew,
+        bool& noRoom
+    );
     // タイムラインに挿入せず、生成したaliasテキストをファイルに書き出す(確認用)
     static bool ExportToFile(
         const std::vector<cv::Rect2d>& results,
@@ -74,6 +88,7 @@ private:
     static int  find_inter_frame(std::vector<bool> &err_list, std::vector<UINT32> &out_list);
     static void interpolate(std::vector<cv::Rect2d> &rect_list, std::vector<bool> &err_list, const std::vector<UINT32> &inter_list);
     static void fix_frame(std::vector<cv::Rect2d> &rect_list, std::vector<bool> &err_list, std::vector<UINT32> &inter_list, std::vector<FRMFIX> &out, int frm_w, int frm_h, int rangeStart, bool ignoreAspectRatio, bool invertPosition, bool smoothEnable, int smoothWindow, int smoothPolyorder);
+    static bool fillLostFrames(std::vector<FRMFIX>& frames);
     static void groupObject(std::vector<FRMFIX> &fixedframes, std::vector<FRMGROUP> &out, int rangeStart);
     static void smoothSegment(std::vector<double>& data, int segStart, int segEnd, int window, int polyorder);
 

@@ -202,6 +202,13 @@ void PreTrack::Save() {
     m_tracker->PreTrackParams() = Read();
 }
 
+// 変更を即時反映
+void PreTrack::ApplyLive() {
+    if (m_mode != PreTrackMode::EditResult) return;
+    Save();
+    PostMessage(m_parent, WM_APP_PRETRACK_CHANGED, 0, 0);
+}
+
 // プレビュー
 void PreTrack::Preview() {
     // フレーム選択範囲を取得
@@ -249,7 +256,10 @@ void PreTrack::Preview() {
 
         // Wnd Scale 適用
         if (!resized) {
-            utils::ResizeWindow(FindWindowA(nullptr, win), m_edit_handle, m_wndScale);
+            HWND preview = FindWindowA(nullptr, win);
+            utils::ResizeWindow(preview, m_edit_handle, m_wndScale);
+            // 最前面に固定
+            if (preview) SetWindowPos(preview, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             resized = true;
         }
     }
@@ -281,12 +291,21 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (id >= ID_BGS_RANGE && id <= ID_BGS_D2T) {
             int pos = static_cast<int>(SendMessage(bar, TBM_GETPOS, 0, 0));
             SetWindowTextW(GetDlgItem(hwnd, id + ID_VALUE_OFFSET), std::to_wstring(pos).c_str());
+            self->ApplyLive();
         }
         return 0;
     }
 
     case WM_COMMAND:
+        if (HIWORD(wp) == CBN_SELCHANGE) {
+            self->ApplyLive();
+            return 0;
+        }
         if (HIWORD(wp) != BN_CLICKED) return 0;
+        if (LOWORD(wp) == ID_BGS_ENABLE || LOWORD(wp) == ID_HSV_ENABLE || LOWORD(wp) == ID_BGS_SHADOW) {
+            self->ApplyLive();
+            return 0;
+        }
         if (LOWORD(wp) == ID_PREVIEW && !self->m_previewing) {
             self->Preview();
             // プレビュー中に閉じる要求があったら、ここで閉じる
@@ -303,7 +322,7 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 self->m_closeReq = true;
                 self->m_saveReq  = ok;
             } else {
-                if (ok) self->Save();
+                if (ok) { self->Save(); self->m_accepted = true; }
                 DestroyWindow(hwnd);
             }
         }
@@ -319,6 +338,11 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_DESTROY:
+        // OK 以外は元の設定へ戻す
+        if (self->m_mode == PreTrackMode::EditResult && !self->m_accepted) {
+            self->m_tracker->PreTrackParams() = self->m_original;
+            PostMessage(self->m_parent, WM_APP_PRETRACK_CHANGED, 0, 0);
+        }
         // 本体へ通知し、コントロールを有効化する。
         PostMessage(self->m_parent, WM_APP_PRETRACK_CLOSED, 0, 0);
         if (self->m_font) DeleteObject(self->m_font);
@@ -328,7 +352,7 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
-PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale) {
+PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale, PreTrackMode mode) {
     if (!s_registered) {
         WNDCLASSEXW wcex   = {};
         wcex.cbSize        = sizeof(wcex);
@@ -341,7 +365,8 @@ PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_
         s_registered = true;
     }
 
-    auto* dlg = new PreTrack();
+    auto* dlg = new PreTrack(mode);
+    dlg->m_original = tracker->PreTrackParams();
     dlg->m_tracker    = tracker;
     dlg->m_edit_handle = edit_handle;
     dlg->m_wndScale    = wndScale;
@@ -452,7 +477,9 @@ PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_
     const int cancel_x = CLIENT_W - MARGIN - BTN_W;
     const int ok_x     = cancel_x - BTN_GAP - BTN_W;
     const int prev_x   = ok_x - BTN_GAP - BTN_W;
-    child(WC_BUTTON, L"Preview", BS_PUSHBUTTON | WS_TABSTOP, prev_x, btn_y, BTN_W, BTN_H, ID_PREVIEW);
+    if (mode == PreTrackMode::Main) {
+        child(WC_BUTTON, L"Preview", BS_PUSHBUTTON | WS_TABSTOP, prev_x, btn_y, BTN_W, BTN_H, ID_PREVIEW);
+    }
     child(WC_BUTTON, L"OK", BS_PUSHBUTTON | WS_TABSTOP, ok_x, btn_y, BTN_W, BTN_H, IDOK);
     child(WC_BUTTON, L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, cancel_x, btn_y, BTN_W, BTN_H, IDCANCEL);
 

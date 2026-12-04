@@ -24,9 +24,17 @@ static LRESULT CALLBACK ListKeyProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
         SendMessage(reinterpret_cast<HWND>(owner), msg, wp, lp);
         return 0;
     }
-    if (msg == WM_KEYDOWN && wp == VK_DELETE) {
-        SendMessage(reinterpret_cast<HWND>(owner), WM_APP_RESULTLIST_DELETE, 0, 0);
-        return 0;
+    if (msg == WM_KEYDOWN) {
+        bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;
+        RowCommand command{};
+        if (wp == VK_DELETE)       command = RowCommand::Delete;
+        else if (ctrl && wp == 'X') command = RowCommand::Cut;
+        else if (ctrl && wp == 'C') command = RowCommand::Copy;
+        else if (ctrl && wp == 'V') command = RowCommand::Paste;
+        if (command != RowCommand{}) {
+            SendMessage(reinterpret_cast<HWND>(owner), WM_APP_RESULTLIST_COMMAND, static_cast<WPARAM>(command), 0);
+            return 0;
+        }
     }
     if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && wp >= VK_LEFT && wp <= VK_DOWN) {
         bool modified = GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0;
@@ -151,12 +159,21 @@ LRESULT CALLBACK ResultList::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         if (hdr->code == NM_RCLICK) {
             if (ListView_GetSelectedCount(self->m_listView) == 0) return 0;
             HMENU menu = CreatePopupMenu();
-            AppendMenuW(menu, MF_STRING, 1, L"Delete");
+            auto Add = [menu](RowCommand command, const wchar_t* text, bool enable) {
+                AppendMenuW(menu, enable ? MF_STRING : MF_STRING | MF_GRAYED, static_cast<UINT_PTR>(command), text);
+            };
+            Add(RowCommand::Cut,    L"Cut",    true);
+            Add(RowCommand::Copy,   L"Copy",   true);
+            Add(RowCommand::Paste,  L"Paste",  self->m_canPaste);
+            Add(RowCommand::Delete, L"Delete", true);
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            Add(RowCommand::SetIn,  L"Set In Point",  true);
+            Add(RowCommand::SetOut, L"Set Out Point", true);
             POINT p;
             GetCursorPos(&p);
             int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd, nullptr);
             DestroyMenu(menu);
-            if (cmd == 1) SendMessage(self->m_owner, WM_APP_RESULTLIST_DELETE, 0, 0);
+            if (cmd != 0) SendMessage(self->m_owner, WM_APP_RESULTLIST_COMMAND, cmd, 0);
             return 0;
         }
         // 行の背景色

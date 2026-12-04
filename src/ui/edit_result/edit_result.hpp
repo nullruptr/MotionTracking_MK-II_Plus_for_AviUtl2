@@ -3,8 +3,16 @@
 #include <vector>
 #include <opencv2/core.hpp>
 #include "tracker/tracker.hpp"
+#include "constants.hpp"
 
 class ResultList;
+
+// コピーした1行分の結果
+struct ClipRow {
+    int        offset; // 先頭行からの位置
+    cv::Rect2d rect;
+    bool       found;
+};
 
 // 再生モード
 enum class PlayMode {
@@ -29,6 +37,13 @@ private:
     HWND         m_speedX      = nullptr;
     HWND         m_methodLabel = nullptr;
     HWND         m_methodCombo = nullptr; // トラッキング手法
+    HWND         m_pretrackBtn = nullptr; // Pre-track 設定
+    HWND         m_previewChk  = nullptr; // Pre-track の表示切替
+    HINSTANCE    m_hInst       = nullptr;
+    bool         m_reloadPending = false; // 再描画の予約中
+    HWND         m_hueLabel      = nullptr;
+    HWND         m_hueBar        = nullptr; // 成功色
+    HWND         m_hueText       = nullptr;
     HWND         m_trackLabel  = nullptr; // "Track"
     HWND         m_buttons[17] = {};      // 再生・コマ送り・Track のボタン
     HFONT        m_font        = nullptr;
@@ -57,6 +72,7 @@ private:
     cv::Point2d  m_anchor;                // Corner: 固定する対角。Move: つかんだ位置の差
     std::vector<cv::Rect2d> m_savedResults; // ドラッグ前の結果
     std::vector<bool>       m_savedFound;   // ドラッグ前の判定
+    std::vector<ClipRow>    m_clip;         // コピーした行
 
     // 画像の表示領域 (x, y, w, h) と、画像座標 -> 画面座標の倍率
     // top: 表示領域のウィンドウ内での上端
@@ -64,6 +80,8 @@ private:
 
     View GetView() const;
     void ShowFrame(int pos);
+    void OnHueChanged();
+    void LoadFrame();
     void Paint(HDC hdc);
     void DrawFrame(HDC hdc, const View& v);
     void DrawResult(HDC hdc, const View& v);
@@ -101,7 +119,9 @@ private:
     bool OnKey(WPARAM key);
     bool OnChar(wchar_t ch, bool repeat);
     void MoveBox(int dx, int dy);
-    void DeleteResults(const std::vector<int>& rows);
+    void RunRowCommand(RowCommand command, const std::vector<int>& rows);
+    void CopyRows(const std::vector<int>& rows);
+    void PasteRows(const std::vector<int>& rows);
     void OnSpeedChanged();
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);

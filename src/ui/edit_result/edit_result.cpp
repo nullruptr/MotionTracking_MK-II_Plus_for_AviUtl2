@@ -2,6 +2,7 @@
 #include "constants.hpp"
 #include "utils.hpp"
 #include "ui/result_list/result_list.hpp"
+#include "ui/pre_track/pre_track.hpp"
 #include <commctrl.h>
 #include <windowsx.h>
 #include <algorithm>
@@ -11,6 +12,7 @@
 static constexpr wchar_t CLASS_NAME[] = L"MotionTracker_EditResult";
 static constexpr UINT    TIMER_PLAY   = 1;
 static constexpr UINT    TIMER_TRACK  = 2;
+static constexpr UINT    TIMER_RELOAD = 3;
 
 // ボタンの並び
 enum Btn : int {
@@ -21,6 +23,8 @@ enum Btn : int {
 static constexpr int ID_BTN_FIRST = 300;
 static constexpr int ID_SPEED     = 320;
 static constexpr int ID_METHOD    = 321;
+static constexpr int ID_PRETRACK  = 322;
+static constexpr int ID_PREVIEW   = 323;
 
 static const wchar_t* BTN_TEXT[BTN_COUNT] = {
     L"[", L"[-", L"]-", L"]", L"|◀◀", L"|◀T", L"◀", L"◀|", L"|▶", L"▶", L"T▶|", L"▶▶|", L"->",
@@ -30,7 +34,7 @@ static const wchar_t* BTN_TEXT[BTN_COUNT] = {
 bool EditResult::s_registered = false;
 
 int EditResult::TopHeight() const {
-    return utils::FromDIP(32, m_dpi);
+    return utils::FromDIP(60, m_dpi);
 }
 
 int EditResult::TrackbarHeight() const {
@@ -62,30 +66,51 @@ int EditResult::TimerInterval() const {
     return std::max(1, static_cast<int>(1000.0 / (m_fps * m_speed)));
 }
 
+// 表示中のフレーム画像を読み込み
+void EditResult::LoadFrame() {
+    int frame = m_tracker->RangeStart() + m_pos;
+    const PreTrackSettings& s = m_tracker->PreTrackParams();
+    bool preview = SendMessage(m_previewChk, BM_GETCHECK, 0, 0) == BST_CHECKED;
+
+    cv::Mat img;
+    if (preview && (s.bgs_enable || s.hsv_enable)) {
+        // 例外は WndProc の外へ出さない
+        try {
+            cv::Mat bgr = pretrack_apply(s, m_edit_handle, m_tracker->RangeStart(), m_tracker->RangeEnd(), frame);
+            if (!bgr.empty()) cv::cvtColor(bgr, img, cv::COLOR_BGR2BGRA);
+        } catch (const cv::Exception&) {
+            img.release();
+        }
+    }
+    if (img.empty()) {
+        m_edit_handle->rendering_scene_video(frame, &img,
+            [](void* param, int, const void* buffer, int w, int h, int pitch) {
+                cv::Mat rgba(h, w, CV_8UC4, const_cast<void*>(buffer), static_cast<size_t>(pitch));
+                cv::cvtColor(rgba, *static_cast<cv::Mat*>(param), cv::COLOR_RGBA2BGRA);
+            });
+        m_edit_handle->wait_rendering_task();
+    }
+
+    if (!img.empty()) m_frame = img;
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 // 指定位置のフレーム画像を取得
 void EditResult::ShowFrame(int pos) {
     m_pos = pos;
     int frame = m_tracker->RangeStart() + pos;
 
-    cv::Mat img;
-    m_edit_handle->rendering_scene_video(frame, &img,
-        [](void* param, int, const void* buffer, int w, int h, int pitch) {
-            cv::Mat rgba(h, w, CV_8UC4, const_cast<void*>(buffer), static_cast<size_t>(pitch));
-            cv::cvtColor(rgba, *static_cast<cv::Mat*>(param), cv::COLOR_RGBA2BGRA);
-        });
-    m_edit_handle->wait_rendering_task();
-
-    if (!img.empty()) m_frame = img;
+    LoadFrame();
     SetWindowTextW(m_frameLabel, std::to_wstring(frame).c_str());
     if (m_list) m_list->SetCurrent(pos);
     EnableButtons();
-    InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
 // 解析区間の設定と表示更新
 void EditResult::SetMarks(int in, int out) {
     m_markIn  = in;
     m_markOut = std::max(in, out);
+    m_tracker->SetMarks(m_markIn, m_markOut);
     SetWindowTextW(m_startLabel, std::to_wstring(m_tracker->RangeStart() + m_markIn).c_str());
     SetWindowTextW(m_endLabel, std::to_wstring(m_tracker->RangeStart() + m_markOut).c_str());
     if (m_list) m_list->SetMarks(m_markIn, m_markOut);
@@ -274,7 +299,7 @@ void EditResult::OnButton(int index) {
 // 表示中の四角を移動
 void EditResult::MoveBox(int dx, int dy) {
     if (m_playDir != 0 || m_trackDir != 0 || m_drag != Drag::None || m_frame.empty()) return;
-    if (!m_tracker->IsAnalyzed(m_pos) || !m_tracker->Found()[m_pos]) return;
+    if (!m_tracker->IsAnalyzed(m_pos)) return;
     cv::Rect2d r = m_tracker->Results()[m_pos];
     if (dx != 0) r.x = std::clamp(r.x + dx, 0.0, std::max(0.0, m_frame.cols - r.width));
     if (dy != 0) r.y = std::clamp(r.y + dy, 0.0, std::max(0.0, m_frame.rows - r.height));
@@ -283,11 +308,46 @@ void EditResult::MoveBox(int dx, int dy) {
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
-// 指定行の結果を削除
-void EditResult::DeleteResults(const std::vector<int>& rows) {
-    if (m_trackDir != 0 || m_drag != Drag::None) return;
+// 選択行をコピー
+void EditResult::CopyRows(const std::vector<int>& rows) {
+    m_clip.clear();
+    for (int row : rows) {
+        ClipRow c{ row - rows.front(), {}, false };
+        if (m_tracker->IsAnalyzed(row)) {
+            c.rect  = m_tracker->Results()[row];
+            c.found = m_tracker->Found()[row];
+        }
+        m_clip.push_back(c);
+    }
+    if (m_list) m_list->SetCanPaste(!m_clip.empty());
+}
+
+// 先頭の選択行から貼り付け
+void EditResult::PasteRows(const std::vector<int>& rows) {
+    if (m_clip.empty()) return;
+    // 1行のコピーは選択行すべてへ
+    if (m_clip.size() == 1) {
+        for (int row : rows) m_tracker->PutResult(row, m_clip[0].rect, m_clip[0].found);
+        return;
+    }
+    for (const ClipRow& c : m_clip) {
+        int pos = rows.front() + c.offset;
+        if (pos <= LastPos()) m_tracker->PutResult(pos, c.rect, c.found);
+    }
+}
+
+// 指定行の編集操作
+void EditResult::RunRowCommand(RowCommand command, const std::vector<int>& rows) {
+    if (m_trackDir != 0 || m_drag != Drag::None || rows.empty()) return;
     StopPlay();
-    for (int row : rows) m_tracker->EraseResult(row);
+    // 複数選択は先頭を開始点、末尾を終了点
+    if (command == RowCommand::SetIn)  SetMarks(rows.front(), m_markOut);
+    if (command == RowCommand::SetOut) SetMarks(m_markIn, rows.back());
+    if (command == RowCommand::Cut || command == RowCommand::Copy) CopyRows(rows);
+    if (command == RowCommand::Cut || command == RowCommand::Delete) {
+        for (int row : rows) m_tracker->EraseResult(row);
+    }
+    if (command == RowCommand::Paste) PasteRows(rows);
     if (m_list) m_list->RefreshAll();
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
@@ -300,7 +360,12 @@ bool EditResult::OnKey(WPARAM key) {
         return true;
     }
     if (key == VK_DELETE) {
-        DeleteResults({ m_pos });
+        RunRowCommand(RowCommand::Delete, { m_pos });
+        return true;
+    }
+    if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0 && (key == 'X' || key == 'C' || key == 'V')) {
+        RowCommand command = key == 'X' ? RowCommand::Cut : key == 'C' ? RowCommand::Copy : RowCommand::Paste;
+        RunRowCommand(command, { m_pos });
         return true;
     }
     // 再生と停止の切り替え
@@ -422,7 +487,7 @@ EditResult::Hit EditResult::HitTest(POINT p) const {
     RECT img = { v.x, v.top + v.y, v.x + v.w, v.top + v.y + v.h };
 
     // 四角がないフレームは、画像上のどこでも描ける
-    if (!m_tracker->IsAnalyzed(m_pos) || !m_tracker->Found()[m_pos]) {
+    if (!m_tracker->IsAnalyzed(m_pos)) {
         return PtInRect(&img, p) ? HIT_EMPTY : HIT_NONE;
     }
 
@@ -520,34 +585,39 @@ void EditResult::OnMouseMove(POINT p) {
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
+// 色の変更を反映
+void EditResult::OnHueChanged() {
+    m_hueValue = static_cast<int>(SendMessage(m_hueBar, TBM_GETPOS, 0, 0));
+    SetWindowTextW(m_hueText, std::to_wstring(m_hueValue).c_str());
+    PostMessage(m_parent, WM_APP_HUE_CHANGED, m_hueValue, 0);
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 // 解析結果。画像の上に GDI で重ねる
 void EditResult::DrawResult(HDC hdc, const View& v) {
-    const auto& results = m_tracker->Results();
-    const auto& found   = m_tracker->Found();
     if (!m_tracker->IsAnalyzed(m_pos)) return;
+    bool found = m_tracker->Found()[m_pos];
+    cv::Scalar c = utils::hue_to_scalar(m_hueValue); // BGR
+    // 失敗は赤で固定
+    COLORREF color = found ? RGB(static_cast<int>(c[2]), static_cast<int>(c[1]), static_cast<int>(c[0])) : RGB(255, 0, 0);
+
+    // 半透明の四角
+    RECT r = ToView(m_tracker->Results()[m_pos], v, 0);
+    HDC src = CreateCompatibleDC(hdc);
+    HBITMAP bm = CreateCompatibleBitmap(hdc, 1, 1);
+    HGDIOBJ old_bm = SelectObject(src, bm);
+    SetPixelV(src, 0, 0, color);
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 128, 0 };
+    AlphaBlend(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, src, 0, 0, 1, 1, bf);
+    SelectObject(src, old_bm);
+    DeleteObject(bm);
+    DeleteDC(src);
 
     SetBkMode(hdc, TRANSPARENT);
     HGDIOBJ old_font = SelectObject(hdc, m_font);
-    if (found[m_pos]) {
-        // 半透明の四角
-        cv::Scalar c = utils::hue_to_scalar(m_hueValue); // BGR
-        RECT r = ToView(results[m_pos], v, 0);
-        HDC src = CreateCompatibleDC(hdc);
-        HBITMAP bm = CreateCompatibleBitmap(hdc, 1, 1);
-        HGDIOBJ old_bm = SelectObject(src, bm);
-        SetPixelV(src, 0, 0, RGB(static_cast<int>(c[2]), static_cast<int>(c[1]), static_cast<int>(c[0])));
-        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 128, 0 };
-        AlphaBlend(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, src, 0, 0, 1, 1, bf);
-        SelectObject(src, old_bm);
-        DeleteObject(bm);
-        DeleteDC(src);
-
-        SetTextColor(hdc, RGB(0, 255, 0));
-        TextOutW(hdc, v.x + 6, v.y + 4, L"OK", 2);
-    } else {
-        SetTextColor(hdc, RGB(255, 0, 0));
-        TextOutW(hdc, v.x + 6, v.y + 4, L"ERROR", 5);
-    }
+    SetTextColor(hdc, color);
+    const wchar_t* text = found ? L"OK" : L"ERROR";
+    TextOutW(hdc, v.x + 6, v.y + 4, text, lstrlenW(text));
     SelectObject(hdc, old_font);
 }
 
@@ -602,7 +672,7 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             auto DIP = [self](int dip) { return utils::FromDIP(dip, self->m_dpi); };
 
             // 上: 再生速度
-            int ey = (self->TopHeight() - DIP(22)) / 2;
+            int ey = DIP(5);
             SetWindowPos(self->m_speedLabel, nullptr, DIP(8), ey + DIP(3), DIP(44), DIP(20), SWP_NOZORDER);
             SetWindowPos(self->m_speedEdit, nullptr, DIP(56), ey, DIP(56), DIP(22), SWP_NOZORDER);
             SetWindowPos(self->m_speedX, nullptr, DIP(116), ey + DIP(3), DIP(16), DIP(20), SWP_NOZORDER);
@@ -610,6 +680,16 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             // 上: トラッキング手法
             SetWindowPos(self->m_methodLabel, nullptr, DIP(148), ey + DIP(3), DIP(50), DIP(20), SWP_NOZORDER);
             SetWindowPos(self->m_methodCombo, nullptr, DIP(202), ey, DIP(120), DIP(200), SWP_NOZORDER);
+
+            // 上: Pre-track
+            SetWindowPos(self->m_pretrackBtn, nullptr, DIP(332), ey, DIP(80), DIP(22), SWP_NOZORDER);
+            SetWindowPos(self->m_previewChk, nullptr, DIP(420), ey, DIP(140), DIP(22), SWP_NOZORDER);
+
+            // 上2段目: 色
+            int cy = DIP(33);
+            SetWindowPos(self->m_hueLabel, nullptr, DIP(8), cy + DIP(3), DIP(44), DIP(20), SWP_NOZORDER);
+            SetWindowPos(self->m_hueBar, nullptr, DIP(52), cy, DIP(180), DIP(24), SWP_NOZORDER);
+            SetWindowPos(self->m_hueText, nullptr, DIP(234), cy + DIP(3), DIP(32), DIP(20), SWP_NOZORDER);
 
             // 下: スライダー
             int h   = self->TrackbarHeight();
@@ -715,6 +795,13 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             self->OnButton(LOWORD(wp) - ID_BTN_FIRST);
             // キー操作のためフォーカスを戻す
             SetFocus(hwnd);
+        } else if (LOWORD(wp) == ID_PRETRACK && HIWORD(wp) == BN_CLICKED) {
+            if (PreTrack::Create(hwnd, self->m_tracker, self->m_hInst, self->m_edit_handle, 1.01, PreTrackMode::EditResult)) {
+                EnableWindow(self->m_pretrackBtn, FALSE);
+            }
+        } else if (LOWORD(wp) == ID_PREVIEW && HIWORD(wp) == BN_CLICKED) {
+            self->LoadFrame();
+            SetFocus(hwnd);
         } else if (LOWORD(wp) == ID_METHOD && HIWORD(wp) == CBN_CLOSEUP) {
             SetFocus(hwnd);
         }
@@ -723,9 +810,18 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     case WM_TIMER:
         if (wp == TIMER_PLAY) self->StepPlay();
         if (wp == TIMER_TRACK) self->OnTrackTimer();
+        if (wp == TIMER_RELOAD) {
+            KillTimer(hwnd, TIMER_RELOAD);
+            self->m_reloadPending = false;
+            self->LoadFrame();
+        }
         return 0;
 
     case WM_HSCROLL:
+        if (reinterpret_cast<HWND>(lp) == self->m_hueBar) {
+            self->OnHueChanged();
+            if (LOWORD(wp) == TB_ENDTRACK) SetFocus(hwnd);
+        }
         if (reinterpret_cast<HWND>(lp) == self->m_trackbar) {
             self->StopPlay();
             self->StopTrack();
@@ -740,8 +836,20 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         self->Goto(static_cast<int>(wp));
         return 0;
 
-    case WM_APP_RESULTLIST_DELETE:
-        if (self->m_list) self->DeleteResults(self->m_list->SelectedRows());
+    case WM_APP_PRETRACK_CHANGED:
+        // 連続する変更はまとめて反映
+        if (!self->m_reloadPending) {
+            self->m_reloadPending = true;
+            SetTimer(hwnd, TIMER_RELOAD, 50, nullptr);
+        }
+        return 0;
+
+    case WM_APP_PRETRACK_CLOSED:
+        EnableWindow(self->m_pretrackBtn, TRUE);
+        return 0;
+
+    case WM_APP_RESULTLIST_COMMAND:
+        if (self->m_list) self->RunRowCommand(static_cast<RowCommand>(wp), self->m_list->SelectedRows());
         return 0;
 
     case WM_APP_RESULTLIST_CLOSED:
@@ -786,6 +894,7 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     auto* dlg = new EditResult();
     dlg->m_tracker     = tracker;
     dlg->m_edit_handle = edit_handle;
+    dlg->m_hInst       = hInst;
     dlg->m_hueValue    = hueValue;
     dlg->m_parent      = parent;
     dlg->m_dpi         = GetDpiForWindow(parent);
@@ -856,6 +965,32 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     }
     SendMessage(dlg->m_methodCombo, CB_SETCURSEL, std::clamp(method, 0, METHOD_N - 1), 0);
 
+    // Pre-track の設定と表示切替
+    dlg->m_pretrackBtn = CreateWindowExW(0, WC_BUTTON, L"Pre-track",
+        WS_VISIBLE | WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON,
+        0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PRETRACK)), hInst, nullptr);
+    dlg->m_previewChk = CreateWindowExW(0, WC_BUTTON, L"Pre-track Preview",
+        WS_VISIBLE | WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX,
+        0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PREVIEW)), hInst, nullptr);
+    SendMessage(dlg->m_previewChk, BM_SETCHECK, BST_CHECKED, 0);
+
+    // 成功色
+    auto CreateStatic = [&](const wchar_t* text) {
+        return CreateWindowExW(0, WC_STATIC, text, WS_VISIBLE | WS_CHILD | SS_LEFT,
+            0, 0, 0, 0, hwnd, nullptr, hInst, nullptr);
+    };
+    auto CreateHueBar = [&](int hue) {
+        HWND bar = CreateWindowExW(0, TRACKBAR_CLASS, nullptr,
+            WS_VISIBLE | WS_CHILD | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
+            0, 0, 0, 0, hwnd, nullptr, hInst, nullptr);
+        SendMessage(bar, TBM_SETRANGE, TRUE, MAKELPARAM(0, 359));
+        SendMessage(bar, TBM_SETPOS, TRUE, hue);
+        return bar;
+    };
+    dlg->m_hueLabel = CreateStatic(L"Hue");
+    dlg->m_hueBar   = CreateHueBar(hueValue);
+    dlg->m_hueText  = CreateStatic(std::to_wstring(hueValue).c_str());
+
     // フレーム番号
     dlg->m_frameLabel = CreateWindowExW(
         0, WC_STATIC, L"0",
@@ -871,7 +1006,10 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     };
     dlg->m_startLabel = CreateFrameLabel();
     dlg->m_endLabel   = CreateFrameLabel();
-    dlg->SetMarks(0, dlg->LastPos());
+    // 前回の解析区間を復元
+    int last = dlg->LastPos();
+    int out  = tracker->MarkOut() < 0 ? last : std::min(tracker->MarkOut(), last);
+    dlg->SetMarks(std::clamp(tracker->MarkIn(), 0, last), out);
 
     // フレームのスライダー
     dlg->m_trackbar = CreateWindowExW(

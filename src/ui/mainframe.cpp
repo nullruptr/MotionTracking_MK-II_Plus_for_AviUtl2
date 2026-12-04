@@ -236,9 +236,10 @@ static bool ValidateSmoothSettings(HWND hwnd, bool enable, int window, int polyo
 }
 
 // 出力タイプを取得し、未実装なら false
-static bool GetInsertType(HWND hwnd, InsertType& type) {
+static bool GetInsertType(HWND hwnd, InsertType& type, bool allowSelected = false) {
     type = static_cast<InsertType>(SendMessage(GetDlgItem(hwnd, (int)IDC_Button::InsertTypeCombo), CB_GETCURSEL, 0, 0));
     if (type == InsertType::GRAPHIC || type == InsertType::SUB_FILTER || type == InsertType::FILTER_EFFECT) return true;
+    if (allowSelected && (type == InsertType::UPDATE_SO || type == InsertType::CREATE_NEW_SO)) return true;
     MessageBoxW(hwnd,
         config->translate(config, L"This type is not implemented yet."),
         L"Operation Error", MB_OK | MB_ICONWARNING);
@@ -315,6 +316,13 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
             // EditResultが閉じられた通知
             EnableOperationButtons(hwnd, TRUE);
             return 0;
+        case WM_APP_HUE_CHANGED: {
+            // EditResult の Hue を反映
+            self->m_hueValue = static_cast<int>(wparam);
+            SendMessage(GetDlgItem(hwnd, (int)IDC_Button::HueTrackbar), TBM_SETPOS, TRUE, self->m_hueValue);
+            SetWindowText(GetDlgItem(hwnd, (int)IDC_Button::HueValue), std::to_wstring(self->m_hueValue).c_str());
+            return 0;
+        }
         case WM_APP_PRETRACK_CLOSED:
             // PreTrackが閉じられた通知
             EnableOperationButtons(hwnd, TRUE);
@@ -514,7 +522,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                 case IDC_Button::Pretrack:
                 {
                     EnableOperationButtons(hwnd, FALSE);
-                    if (!PreTrack::Create(hwnd, &self->m_tracker, self->m_hInst, self->m_edit_handle, self->m_wndScale)) {
+                    if (!PreTrack::Create(hwnd, &self->m_tracker, self->m_hInst, self->m_edit_handle, self->m_wndScale, PreTrackMode::Main)) {
                         EnableOperationButtons(hwnd, TRUE);
                     }
                     SetFocus(nullptr);
@@ -598,7 +606,28 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     InsertType type;
                     bool smoothEnable; int smoothWindow, smoothPolyorder;
                     GetSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder);
-                    if (!GetInsertType(hwnd, type) || !ValidateSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder)) {
+                    if (!GetInsertType(hwnd, type, true) || !ValidateSmoothSettings(hwnd, smoothEnable, smoothWindow, smoothPolyorder)) {
+                        SetFocus(nullptr);
+                        EnableOperationButtons(hwnd, TRUE);
+                        return 0;
+                    }
+                    if (type == InsertType::UPDATE_SO || type == InsertType::CREATE_NEW_SO) {
+                        bool noRoom = false;
+                        auto apply = [&](bool createNew) {
+                            return InsertObject::ApplyToSelected(
+                                self->m_tracker.Results(), self->m_tracker.Found(), self->m_tracker.RangeStart(),
+                                self->m_edit_handle, ignoreAspectRatio, invertPosition,
+                                smoothEnable, smoothWindow, smoothPolyorder, createNew, noRoom);
+                        };
+                        const wchar_t* error = apply(type == InsertType::CREATE_NEW_SO);
+                        // 拡張できないときは複製して配置するか確認
+                        if (error && noRoom) {
+                            int answer = MessageBoxW(hwnd,
+                                config->translate(config, L"There is not enough space to extend the selected object.\nDo you want to place it as Create New from Selected Object?"),
+                                L"Update failed", MB_YESNO | MB_ICONWARNING);
+                            error = answer == IDYES ? apply(true) : nullptr;
+                        }
+                        if (error) MessageBoxW(hwnd, config->translate(config, error), L"Insert failed", MB_OK | MB_ICONWARNING);
                         SetFocus(nullptr);
                         EnableOperationButtons(hwnd, TRUE);
                         return 0;

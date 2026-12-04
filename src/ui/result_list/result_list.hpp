@@ -22,6 +22,9 @@ public:
 
     std::vector<int> SelectedRows() const;
 
+    // Paste の有効状態
+    void SetCanPaste(bool canPaste) { m_canPaste = canPaste; }
+
 private:
     HWND     m_hwnd     = nullptr;
     HWND     m_owner    = nullptr; // 閉じたことを通知する先
@@ -33,6 +36,7 @@ private:
     int      m_markOut  = -1;      // 解析終了行
     bool     m_syncing  = false;   // コードから選択を変更中
     int      m_clicked  = -1;      // 一覧で操作した行
+    bool     m_canPaste = false;
 
     int      RowCount() const;
     bool     IsMark(int row) const { return row == m_markIn || row == m_markOut; }

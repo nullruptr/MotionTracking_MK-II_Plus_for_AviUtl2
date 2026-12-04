@@ -6,11 +6,22 @@
 // Pre-track の設定を適用したフレーム画像を返す。失敗時は空
 cv::Mat pretrack_apply(const PreTrackSettings& s, EDIT_HANDLE* edit_handle, int range_s, int range_e, int cur_frame);
 
+// 呼び出し元の種類
+enum class PreTrackMode {
+    Main,       // Preview ボタンあり
+    EditResult, // 変更を即時反映
+};
+
 class PreTrack {
 public:
-    static PreTrack* Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale);
+    static PreTrack* Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale, PreTrackMode mode);
 
 private:
+    explicit PreTrack(PreTrackMode mode) : m_mode(mode) {}
+
+    PreTrackMode     m_mode;
+    PreTrackSettings m_original;       // 開いた時点の設定
+    bool             m_accepted = false; // OK で閉じた
     HWND         m_hwnd       = nullptr;
     HWND         m_parent     = nullptr; // 呼び出し元ウィンドウ。GetParent に頼らずここで保持する
     HWND         m_progress   = nullptr;
@@ -25,6 +36,7 @@ private:
 
     void Preview();
     void Save();
+    void ApplyLive();
     PreTrackSettings Read() const;
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);

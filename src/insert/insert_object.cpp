@@ -296,6 +296,192 @@ bool InsertObject::Insert(
     return p.ok;
 }
 
+// 追跡できないフレームを前後から補う
+bool InsertObject::fillLostFrames(std::vector<FRMFIX>& frames) {
+    int n = static_cast<int>(frames.size());
+    int prev = -1;
+    for (int i = 0; i <= n; i++) {
+        if (i < n && !frames[i].found) continue;
+        for (int j = prev + 1; j < i; j++) {
+            if (prev < 0 && i >= n) return false;
+            int a = prev < 0 ? i : prev;
+            int b = i >= n ? prev : i;
+            double t = a == b ? 0.0 : static_cast<double>(j - a) / (b - a);
+            frames[j].cx = frames[a].cx + (frames[b].cx - frames[a].cx) * t;
+            frames[j].cy = frames[a].cy + (frames[b].cy - frames[a].cy) * t;
+            frames[j].scale = frames[a].scale + (frames[b].scale - frames[a].scale) * t;
+        }
+        prev = i;
+    }
+    return n > 0;
+}
+
+// レイヤーの指定区間が空いているか
+static bool is_free(EDIT_SECTION* edit, int layer, int start, int end) {
+    if (start > end) return true;
+    OBJECT_HANDLE obj = edit->find_object(layer, start);
+    return !obj || edit->get_object_layer_frame(obj).start > end;
+}
+
+const wchar_t* InsertObject::ApplyToSelected(
+    const std::vector<cv::Rect2d>& results,
+    const std::vector<bool>& found,
+    int rangeStart,
+    EDIT_HANDLE* edit,
+    bool ignoreAspectRatio,
+    bool invertPosition,
+    bool smoothEnable,
+    int  smoothWindow,
+    int  smoothPolyorder,
+    bool createNew,
+    bool& noRoom)
+{
+    noRoom = false;
+    if (results.empty()) return L"No track data.";
+
+    struct Param {
+        std::vector<cv::Rect2d> rect_list;
+        std::vector<bool>       err_list;
+        int  rangeStart;
+        bool ignoreAspectRatio;
+        bool invertPosition;
+        bool smoothEnable;
+        int  smoothWindow;
+        int  smoothPolyorder;
+        bool createNew;
+        bool noRoom;
+        const wchar_t* error;
+    } p { results, found, rangeStart, ignoreAspectRatio, invertPosition, smoothEnable, smoothWindow, smoothPolyorder, createNew, false, L"Cannot edit the project now." };
+
+    edit->call_edit_section_param(&p, [](void* v, EDIT_SECTION* edit) {
+        auto* p = static_cast<Param*>(v);
+
+        OBJECT_HANDLE obj = edit->get_focus_object();
+        if (!obj) { p->error = L"No object is selected."; return; }
+
+        // 解析範囲が収まるように対象を拡張
+        OBJECT_LAYER_FRAME olf = edit->get_object_layer_frame(obj);
+        int first = p->rangeStart;
+        int last  = p->rangeStart + static_cast<int>(p->rect_list.size()) - 1;
+        int start = std::min(olf.start, first);
+        int end   = std::max(olf.end, last);
+
+        std::vector<UINT32> inter_list;
+        std::vector<FRMFIX> frames;
+        find_inter_frame(p->err_list, inter_list);
+        fix_frame(p->rect_list, p->err_list, inter_list, frames, edit->info->width, edit->info->height,
+                  p->rangeStart, p->ignoreAspectRatio, p->invertPosition,
+                  p->smoothEnable, p->smoothWindow, p->smoothPolyorder);
+        if (!fillLostFrames(frames)) { p->error = L"No track data."; return; }
+
+        // 動画は座標で、他は対象が持つ X と Y で調節
+        bool isVideo = edit->count_object_effect(obj, L"動画ファイル") > 0;
+        LPCWSTR target = nullptr;
+        if (isVideo) {
+            target = L"座標";
+        } else {
+            for (LPCWSTR name : { L"標準描画", L"拡張描画", L"部分フィルタ", L"座標" }) {
+                if (edit->get_object_item_value(obj, name, L"X") && edit->get_object_item_value(obj, name, L"Y")) {
+                    target = name;
+                    break;
+                }
+            }
+        }
+        if (!target) { p->error = L"The selected object has no X and Y."; return; }
+
+        if (p->createNew) {
+            // 空いているレイヤーに対象を複製
+            LPCSTR source = edit->get_object_alias(obj);
+            if (!source) { p->error = L"Cannot copy the selected object."; return; }
+            std::string alias = source;
+            OBJECT_HANDLE copy = nullptr;
+            for (int layer = olf.layer + 1; !copy && layer <= edit->info->layer_max + 1; layer++) {
+                if (!is_free(edit, layer, start, end)) continue;
+                copy = edit->create_object_from_alias(alias.c_str(), layer, olf.start, olf.end - olf.start + 1);
+            }
+            if (!copy) { p->error = L"Cannot copy the selected object."; return; }
+            obj = copy;
+            edit->set_focus_object(obj);
+        } else if (!is_free(edit, olf.layer, start, olf.start - 1) || !is_free(edit, olf.layer, olf.end + 1, end)) {
+            p->noRoom = true;
+            p->error  = L"There is not enough space to extend the selected object.";
+            return;
+        }
+
+        if (isVideo && edit->count_object_effect(obj, L"座標") == 0 && !edit->create_effect(obj, L"座標")) {
+            p->error = L"Cannot add the effect to the selected object.";
+            return;
+        }
+
+        // 大きさの項目と現在値
+        std::wstring name = target;
+        LPCWSTR zoomEffect = name == L"座標" ? L"リサイズ" : target;
+        LPCWSTR zoomItem   = name == L"部分フィルタ" ? L"サイズ" : L"拡大率";
+        LPCSTR  zoomValue  = edit->get_object_item_value(obj, zoomEffect, zoomItem);
+        bool   hasZoom  = zoomValue != nullptr;
+        double baseZoom = hasZoom ? std::atof(zoomValue) : 0.0;
+        double baseSize = frames[first - p->rangeStart].scale;
+
+        // 追跡の大きさが変わるときだけ拡大率を更新
+        bool resized = false;
+        for (int frame = first; frame <= last; frame++) {
+            if (std::abs(frames[frame - p->rangeStart].scale - baseSize) >= 0.5) resized = true;
+        }
+        resized = resized && !isVideo && hasZoom && baseSize > 0.0;
+
+        // 既存の中間点は後ろから削除
+        for (int section = edit->get_object_section_num(obj) - 1; section >= 1; section--) {
+            if (!edit->delete_object_section(obj, section)) { p->error = L"Failed to delete midpoints. Please undo."; return; }
+        }
+
+        // 中間点がない状態で両端を拡張
+        if ((end   > olf.end   && !edit->move_object_section(obj, 1, end)) ||
+            (start < olf.start && !edit->move_object_section(obj, 0, start))) {
+            p->error = L"Failed to extend the object. Please undo.";
+            return;
+        }
+
+        // 範囲外は端の値を保持
+        std::string x, y, z;
+        auto append = [&](int frame) {
+            const FRMFIX& f = frames[std::clamp(frame, first, last) - p->rangeStart];
+            char buf[32];
+            snprintf(buf, sizeof(buf), "%.2f,", f.cx);
+            x += buf;
+            snprintf(buf, sizeof(buf), "%.2f,", f.cy);
+            y += buf;
+            if (resized) {
+                snprintf(buf, sizeof(buf), "%.3f,", baseZoom * f.scale / baseSize);
+                z += buf;
+            }
+        };
+
+        append(start);
+        int sections = 1;
+        for (int frame = std::max(first, start + 1); frame <= std::min(last, end - 1); frame++) {
+            if (!edit->create_object_section(obj, frame)) { p->error = L"Failed to add midpoints. Please undo."; return; }
+            append(frame);
+            sections++;
+        }
+        append(end);
+        if (edit->get_object_section_num(obj) != sections) { p->error = L"Unexpected midpoint count. Please undo."; return; }
+
+        x += "直線移動,0";
+        y += "直線移動,0";
+        z += "直線移動,0";
+        if (!edit->set_object_item_value(obj, target, L"X", x.c_str()) ||
+            !edit->set_object_item_value(obj, target, L"Y", y.c_str()) ||
+            (resized && !edit->set_object_item_value(obj, zoomEffect, zoomItem, z.c_str()))) {
+            p->error = L"Failed to set the values. Please undo.";
+            return;
+        }
+        p->error = nullptr;
+    });
+
+    noRoom = p.noRoom;
+    return p.error;
+}
+
 bool InsertObject::ExportToFile(
     const std::vector<cv::Rect2d>& results,
     const std::vector<bool>& found,

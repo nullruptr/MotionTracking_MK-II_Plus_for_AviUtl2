@@ -41,6 +41,16 @@ void Tracker::EraseResult(int pos) {
     m_track_found[pos]  = false;
 }
 
+void Tracker::PutResult(int pos, const cv::Rect2d& rect, bool found) {
+    if (pos < 0) return;
+    if (rect.empty()) {
+        EraseResult(pos);
+        return;
+    }
+    SetResult(pos, rect);
+    m_track_found[pos] = found;
+}
+
 cv::Mat Tracker::RenderFrame(EDIT_HANDLE* edit, int frame) {
     // Pre-track のフィルタを適用
     if (m_pretrack.bgs_enable || m_pretrack.hsv_enable) {
@@ -128,6 +138,7 @@ void Tracker::CommitRange(const RangeResult& r) {
     if (r.start != m_range.start || r.end != m_range.end) {
         m_track_result.clear();
         m_track_found.clear();
+        SetMarks(0, -1);
     }
     m_range    = r;
     m_rangeSet = true;
@@ -551,6 +562,7 @@ void Tracker::Clear(ClearMode mode) {
         m_selectObj   = false;
         ClearRange();
         m_image.release();
+        SetMarks(0, -1);
     }
 }
 

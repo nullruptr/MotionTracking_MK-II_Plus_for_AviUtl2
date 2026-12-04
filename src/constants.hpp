@@ -46,5 +46,11 @@ constexpr UINT WM_APP_EDITRESULT_CLOSED = WM_APP + 4;
 constexpr UINT WM_APP_RESULTLIST_CLOSED = WM_APP + 5;
 // 結果一覧で選んだ行の通知
 constexpr UINT WM_APP_RESULTLIST_SELECTED = WM_APP + 6;
-// 結果一覧の選択行の削除要求
-constexpr UINT WM_APP_RESULTLIST_DELETE = WM_APP + 7;
+// 結果一覧の選択行の編集要求
+constexpr UINT WM_APP_RESULTLIST_COMMAND = WM_APP + 7;
+// 行の編集操作
+enum class RowCommand : int { Cut = 1, Copy, Paste, Delete, SetIn, SetOut };
+// Pre-track 設定の変更通知
+constexpr UINT WM_APP_PRETRACK_CHANGED = WM_APP + 8;
+// Hue の変更通知
+constexpr UINT WM_APP_HUE_CHANGED = WM_APP + 9;

@@ -76,8 +76,14 @@ public:
         m_track_result = std::move(results);
         m_track_found  = std::move(found);
     }
+    // Edit Result の解析区間を保持
+    int  MarkIn()  const { return m_markIn; }
+    int  MarkOut() const { return m_markOut; }
+    void SetMarks(int in, int out) { m_markIn = in; m_markOut = out; }
     // 指定位置の結果を削除
     void EraseResult(int pos);
+    // 判定込みで結果を貼り付け
+    void PutResult(int pos, const cv::Rect2d& rect, bool found);
     // 指定位置の結果を起点に追跡を準備
     bool BeginTrack(EDIT_HANDLE* edit, TrackingMethod method, int pos);
     // 指定位置を追跡して結果を更新
@@ -150,6 +156,8 @@ private:
     cv::Ptr<cv::Tracker> m_stepTracker; // コマ送り解析用
     cv::Rect   m_stepBox;               // 直前の追跡結果
     int        m_selectFrame = -1; // 対象を選択したフレーム
+    int        m_markIn  = 0;      // 解析開始位置
+    int        m_markOut = -1;     // 解析終了位置で負は末尾
     bool       m_selectObj = false;
     bool       m_startSel  = false;
     bool       m_cv3_err   = false;
