@@ -11,10 +11,34 @@ static constexpr wchar_t CLASS_NAME[] = L"MotionTracker_ResultList";
 // 行の背景色
 static constexpr COLORREF COLOR_OK      = RGB(0xcc, 0xff, 0xcc);
 static constexpr COLORREF COLOR_CURRENT = RGB(0x00, 0xff, 0xff);
+static constexpr COLORREF COLOR_MARK    = RGB(0xff, 0xff, 0x80);
 static constexpr COLORREF COLOR_ERROR   = RGB(0xff, 0xc0, 0xc0);
 static constexpr COLORREF COLOR_NONE    = RGB(0xff, 0xff, 0xff); // 未解析
 
 bool ResultList::s_registered = false;
+
+// 操作キーを所有者へ転送
+static LRESULT CALLBACK ListKeyProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR owner) {
+    bool trackKey = msg == WM_CHAR && (wp == L'<' || wp == L':' || wp == L';' || wp == L'>');
+    if (trackKey || (msg == WM_KEYDOWN && wp == VK_SPACE)) {
+        SendMessage(reinterpret_cast<HWND>(owner), msg, wp, lp);
+        return 0;
+    }
+    if (msg == WM_KEYDOWN && wp == VK_DELETE) {
+        SendMessage(reinterpret_cast<HWND>(owner), WM_APP_RESULTLIST_DELETE, 0, 0);
+        return 0;
+    }
+    if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && wp >= VK_LEFT && wp <= VK_DOWN) {
+        bool modified = GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0;
+        // 上下は行の移動と範囲選択
+        if (modified || wp == VK_LEFT || wp == VK_RIGHT) {
+            SendMessage(reinterpret_cast<HWND>(owner), msg, wp, lp);
+            return 0;
+        }
+    }
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, ListKeyProc, id);
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
 
 // 選択範囲のフレーム数
 int ResultList::RowCount() const {
@@ -24,6 +48,7 @@ int ResultList::RowCount() const {
 }
 
 COLORREF ResultList::RowColor(int row) const {
+    if (IsMark(row)) return COLOR_MARK;
     if (row == m_current) return COLOR_CURRENT;
     if (!m_tracker->IsAnalyzed(row)) return COLOR_NONE;
     return m_tracker->Found()[row] ? COLOR_OK : COLOR_ERROR;
@@ -43,14 +68,42 @@ void ResultList::GetCellText(int row, int col, wchar_t* buf, int len) const {
     wcsncpy_s(buf, len, text.c_str(), _TRUNCATE);
 }
 
+void ResultList::SetMarks(int in, int out) {
+    m_markIn  = in;
+    m_markOut = out;
+    InvalidateRect(m_listView, nullptr, FALSE);
+}
+
 void ResultList::Refresh() {
     if (m_current >= 0) ListView_RedrawItems(m_listView, m_current, m_current);
+}
+
+void ResultList::RefreshAll() {
+    InvalidateRect(m_listView, nullptr, FALSE);
+}
+
+std::vector<int> ResultList::SelectedRows() const {
+    std::vector<int> rows;
+    for (int i = ListView_GetNextItem(m_listView, -1, LVNI_SELECTED); i >= 0;
+         i = ListView_GetNextItem(m_listView, i, LVNI_SELECTED)) {
+        rows.push_back(i);
+    }
+    return rows;
 }
 
 void ResultList::SetCurrent(int pos) {
     int old = m_current;
     m_current = pos;
     if (old >= 0) ListView_RedrawItems(m_listView, old, old);
+    // 一覧の操作以外では選択行を現在の位置に合わせる
+    if (pos != m_clicked) {
+        m_syncing = true;
+        ListView_SetItemState(m_listView, -1, 0, LVIS_SELECTED);
+        ListView_SetItemState(m_listView, pos, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_SetSelectionMark(m_listView, pos);
+        m_syncing = false;
+    }
+    m_clicked = -1;
     ListView_RedrawItems(m_listView, pos, pos);
     ListView_EnsureVisible(m_listView, pos, FALSE);
 }
@@ -84,12 +137,37 @@ LRESULT CALLBACK ResultList::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             }
             return 0;
         }
+        // 操作した行を所有者へ通知
+        if (hdr->code == LVN_ITEMCHANGED) {
+            auto* nm = reinterpret_cast<NMLISTVIEW*>(lp);
+            bool focused = (nm->uNewState & LVIS_FOCUSED) && !(nm->uOldState & LVIS_FOCUSED);
+            if (!self->m_syncing && focused && nm->iItem >= 0) {
+                self->m_clicked = nm->iItem;
+                PostMessage(self->m_owner, WM_APP_RESULTLIST_SELECTED, nm->iItem, 0);
+            }
+            return 0;
+        }
+        // 右クリックメニュー
+        if (hdr->code == NM_RCLICK) {
+            if (ListView_GetSelectedCount(self->m_listView) == 0) return 0;
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 1, L"Delete");
+            POINT p;
+            GetCursorPos(&p);
+            int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd, nullptr);
+            DestroyMenu(menu);
+            if (cmd == 1) SendMessage(self->m_owner, WM_APP_RESULTLIST_DELETE, 0, 0);
+            return 0;
+        }
         // 行の背景色
         if (hdr->code == NM_CUSTOMDRAW) {
             auto* cd = reinterpret_cast<NMLVCUSTOMDRAW*>(lp);
             if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
             if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-                cd->clrTextBk = self->RowColor(static_cast<int>(cd->nmcd.dwItemSpec));
+                int row = static_cast<int>(cd->nmcd.dwItemSpec);
+                // 選択色より区間の色を優先
+                if (self->IsMark(row)) cd->nmcd.uItemState &= ~CDIS_SELECTED;
+                cd->clrTextBk = self->RowColor(row);
                 return CDRF_NEWFONT;
             }
             return CDRF_DODEFAULT;
@@ -97,8 +175,8 @@ LRESULT CALLBACK ResultList::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         break;
     }
 
+    // x 無効化
     case WM_CLOSE:
-        DestroyWindow(hwnd);
         return 0;
 
     case WM_DESTROY:
@@ -166,10 +244,11 @@ ResultList* ResultList::Create(HWND owner, Tracker* tracker, HINSTANCE hInst) {
     // 行数が多くても軽いように、仮想リストにする
     dlg->m_listView = CreateWindowExW(
         0, WC_LISTVIEWW, nullptr,
-        WS_VISIBLE | WS_CHILD | LVS_REPORT | LVS_OWNERDATA | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+        WS_VISIBLE | WS_CHILD | LVS_REPORT | LVS_OWNERDATA,
         0, 0, client.right, client.bottom,
         hwnd, nullptr, hInst, nullptr);
     SendMessage(dlg->m_listView, WM_SETFONT, (WPARAM)dlg->m_font, TRUE);
+    SetWindowSubclass(dlg->m_listView, ListKeyProc, 1, reinterpret_cast<DWORD_PTR>(owner));
     ListView_SetExtendedListViewStyle(dlg->m_listView,
         LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
 

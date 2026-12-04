@@ -10,10 +10,11 @@
 
 static constexpr wchar_t CLASS_NAME[] = L"MotionTracker_EditResult";
 static constexpr UINT    TIMER_PLAY   = 1;
+static constexpr UINT    TIMER_TRACK  = 2;
 
 // ボタンの並び
 enum Btn : int {
-    BTN_TO_START, BTN_PREV_EDGE, BTN_PLAY_BACK, BTN_STEP_BACK, BTN_STEP_FWD,
+    BTN_MARK_IN, BTN_IN_MINUS, BTN_OUT_MINUS, BTN_MARK_OUT, BTN_TO_START, BTN_PREV_EDGE, BTN_PLAY_BACK, BTN_STEP_BACK, BTN_STEP_FWD,
     BTN_PLAY_FWD, BTN_NEXT_EDGE, BTN_TO_END, BTN_MODE,
     BTN_TRACK_LEFT, BTN_TRACK_LEFT1, BTN_TRACK_RIGHT1, BTN_TRACK_RIGHT, BTN_COUNT
 };
@@ -22,7 +23,7 @@ static constexpr int ID_SPEED     = 320;
 static constexpr int ID_METHOD    = 321;
 
 static const wchar_t* BTN_TEXT[BTN_COUNT] = {
-    L"|◀◀", L"|◀T", L"◀", L"◀|", L"|▶", L"▶", L"T▶|", L"▶▶|", L"->",
+    L"[", L"[-", L"]-", L"]", L"|◀◀", L"|◀T", L"◀", L"◀|", L"|▶", L"▶", L"T▶|", L"▶▶|", L"->",
     L"◀T", L"◀T|", L"|T▶", L"T▶"
 };
 
@@ -46,7 +47,7 @@ int EditResult::BottomHeight() const {
 }
 
 int EditResult::LabelWidth() const {
-    return utils::FromDIP(64, m_dpi);
+    return utils::FromDIP(52, m_dpi);
 }
 
 // 選択範囲か、解析済みの数の多い方
@@ -77,7 +78,18 @@ void EditResult::ShowFrame(int pos) {
     if (!img.empty()) m_frame = img;
     SetWindowTextW(m_frameLabel, std::to_wstring(frame).c_str());
     if (m_list) m_list->SetCurrent(pos);
+    EnableButtons();
     InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+// 解析区間の設定と表示更新
+void EditResult::SetMarks(int in, int out) {
+    m_markIn  = in;
+    m_markOut = std::max(in, out);
+    SetWindowTextW(m_startLabel, std::to_wstring(m_tracker->RangeStart() + m_markIn).c_str());
+    SetWindowTextW(m_endLabel, std::to_wstring(m_tracker->RangeStart() + m_markOut).c_str());
+    if (m_list) m_list->SetMarks(m_markIn, m_markOut);
+    EnableButtons();
 }
 
 // スライダーを動かして、フレームを表示
@@ -92,34 +104,77 @@ void EditResult::UpdateButtons() {
     SetWindowTextW(m_buttons[BTN_PLAY_FWD],  m_playOrigin > 0 ? L"■" : BTN_TEXT[BTN_PLAY_FWD]);
     SetWindowTextW(m_buttons[BTN_TRACK_LEFT],  m_trackDir < 0 ? L"■" : BTN_TEXT[BTN_TRACK_LEFT]);
     SetWindowTextW(m_buttons[BTN_TRACK_RIGHT], m_trackDir > 0 ? L"■" : BTN_TEXT[BTN_TRACK_RIGHT]);
+    EnableButtons();
+}
 
+// ボタンの有効状態を更新
+void EditResult::EnableButtons() {
     int active = -1;
     if (m_playOrigin != 0) active = m_playOrigin < 0 ? BTN_PLAY_BACK : BTN_PLAY_FWD;
     else if (m_trackDir != 0) active = m_trackDir < 0 ? BTN_TRACK_LEFT : BTN_TRACK_RIGHT;
 
     for (int i = 0; i < BTN_COUNT; i++) {
         bool enable = active < 0 || i == active || (m_playOrigin != 0 && i == BTN_MODE);
+        // 区間外は解析不可
+        bool outside = m_pos < m_markIn || m_pos > m_markOut;
+        if (outside && i >= BTN_TRACK_LEFT && i <= BTN_TRACK_RIGHT && i != active) enable = false;
         EnableWindow(m_buttons[i], enable);
     }
 }
 
-// 今のフレームから dir 方向へ、解析を続ける
+// 移動先が解析区間内か判定
+bool EditResult::CanTrack(int dir) const {
+    int next = m_pos + dir;
+    return next >= m_markIn && next <= m_markOut;
+}
+
+// 現在の四角で追跡を準備
+bool EditResult::PrepareTrack(int dir) {
+    if (!CanTrack(dir)) return false;
+    if (!m_tracker->IsAnalyzed(m_pos) || !m_tracker->Found()[m_pos]) {
+        MessageBoxW(m_hwnd, L"No tracking box on this frame.", L"Operation Error", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    int method = static_cast<int>(SendMessage(m_methodCombo, CB_GETCURSEL, 0, 0));
+    return m_tracker->BeginTrack(m_edit_handle, static_cast<TrackingMethod>(method), m_pos);
+}
+
+// 隣のフレームを追跡して移動
+bool EditResult::AdvanceTrack(int dir) {
+    int next = m_pos + dir;
+    bool found = m_tracker->TrackTo(m_edit_handle, next);
+    Goto(next);
+    return found;
+}
+
+// dir 方向へ区間の端まで解析
 void EditResult::StartTrack(int dir) {
+    if (!PrepareTrack(dir)) return;
     m_trackDir = dir;
     UpdateButtons();
-    // TODO: 解析処理
+    SetTimer(m_hwnd, TIMER_TRACK, USER_TIMER_MINIMUM, nullptr);
 }
 
 void EditResult::StopTrack() {
+    if (m_trackDir == 0) return;
     m_trackDir = 0;
+    KillTimer(m_hwnd, TIMER_TRACK);
+    m_tracker->EndTrack();
     UpdateButtons();
-    // TODO: 解析の中止
 }
 
-// 1フレーム分だけ dir 方向へ解析する
+// 解析中の1フレーム分の処理
+void EditResult::OnTrackTimer() {
+    if (m_trackDir == 0) return;
+    // 失敗か区間の端で停止
+    if (!CanTrack(m_trackDir) || !AdvanceTrack(m_trackDir) || !CanTrack(m_trackDir)) StopTrack();
+}
+
+// 1フレーム分だけ dir 方向へ解析
 void EditResult::TrackStep(int dir) {
-    // TODO: 解析処理
-    (void)dir;
+    if (!PrepareTrack(dir)) return;
+    AdvanceTrack(dir);
+    m_tracker->EndTrack();
 }
 
 void EditResult::StartPlay(int dir) {
@@ -169,17 +224,15 @@ void EditResult::StepPlay() {
     Goto(next);
 }
 
-// 追跡できているフレームの端 (連続して追跡できている区間の先頭と末尾) へ移動
-// 端がなければ、先頭または末尾へ移動
+// 結果がある区間の端へ移動
 void EditResult::JumpToEdge(int dir) {
-    const auto& found = m_tracker->Found();
-    int n = static_cast<int>(found.size());
+    int n = static_cast<int>(m_tracker->Results().size());
     auto isEdge = [&](int i) {
-        if (!found[i]) return false;
-        return i == 0 || !found[i - 1] || i == n - 1 || !found[i + 1];
+        if (!m_tracker->IsAnalyzed(i)) return false;
+        return !m_tracker->IsAnalyzed(i - 1) || !m_tracker->IsAnalyzed(i + 1);
     };
-    for (int i = m_pos + dir; i >= 0 && i < n; i += dir) {
-        if (isEdge(i)) {
+    for (int i = m_pos + dir; i >= 0 && i <= LastPos(); i += dir) {
+        if (i < n && isEdge(i)) {
             Goto(i);
             return;
         }
@@ -192,14 +245,18 @@ void EditResult::OnButton(int index) {
     if (index != BTN_PLAY_BACK && index != BTN_PLAY_FWD && index != BTN_MODE) StopPlay();
 
     switch (index) {
-    case BTN_TO_START:  Goto(0); break;
+    case BTN_MARK_IN:   SetMarks(m_pos, m_markOut); break;
+    case BTN_IN_MINUS:  SetMarks(0, m_markOut); break;
+    case BTN_OUT_MINUS: SetMarks(m_markIn, LastPos()); break;
+    case BTN_MARK_OUT:  SetMarks(m_markIn, m_pos); break;
+    case BTN_TO_START:  Goto(m_markIn); break;
     case BTN_PREV_EDGE: JumpToEdge(-1); break;
     case BTN_PLAY_BACK: if (m_playOrigin == -1) StopPlay(); else StartPlay(-1); break;
     case BTN_STEP_BACK: Goto(m_pos - 1); break;
     case BTN_STEP_FWD:  Goto(m_pos + 1); break;
     case BTN_PLAY_FWD:  if (m_playOrigin == 1) StopPlay(); else StartPlay(1); break;
     case BTN_NEXT_EDGE: JumpToEdge(1); break;
-    case BTN_TO_END:    Goto(LastPos()); break;
+    case BTN_TO_END:    Goto(m_markOut); break;
     case BTN_MODE: {
         // -> / <-> / loop の順に切り替え
         static const wchar_t* text[] = { L"->", L"<->", L"Loop" };
@@ -212,6 +269,86 @@ void EditResult::OnButton(int index) {
     case BTN_TRACK_RIGHT1: TrackStep(1); break;
     case BTN_TRACK_RIGHT:  if (m_trackDir == 1) StopTrack(); else StartTrack(1); break;
     }
+}
+
+// 表示中の四角を移動
+void EditResult::MoveBox(int dx, int dy) {
+    if (m_playDir != 0 || m_trackDir != 0 || m_drag != Drag::None || m_frame.empty()) return;
+    if (!m_tracker->IsAnalyzed(m_pos) || !m_tracker->Found()[m_pos]) return;
+    cv::Rect2d r = m_tracker->Results()[m_pos];
+    if (dx != 0) r.x = std::clamp(r.x + dx, 0.0, std::max(0.0, m_frame.cols - r.width));
+    if (dy != 0) r.y = std::clamp(r.y + dy, 0.0, std::max(0.0, m_frame.rows - r.height));
+    m_tracker->SetResult(m_pos, r);
+    if (m_list) m_list->Refresh();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+// 指定行の結果を削除
+void EditResult::DeleteResults(const std::vector<int>& rows) {
+    if (m_trackDir != 0 || m_drag != Drag::None) return;
+    StopPlay();
+    for (int row : rows) m_tracker->EraseResult(row);
+    if (m_list) m_list->RefreshAll();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+// キー操作の処理
+bool EditResult::OnKey(WPARAM key) {
+    // ドラッグ中は取り消しのみ受付
+    if (m_drag != Drag::None) {
+        if (key == VK_ESCAPE) CancelDrag();
+        return true;
+    }
+    if (key == VK_DELETE) {
+        DeleteResults({ m_pos });
+        return true;
+    }
+    // 再生と停止の切り替え
+    if (key == VK_SPACE && GetKeyState(VK_MENU) >= 0) {
+        if (m_playDir != 0) StopPlay();
+        else if (IsWindowEnabled(m_buttons[BTN_PLAY_FWD])) OnButton(BTN_PLAY_FWD);
+        return true;
+    }
+    if (key != VK_LEFT && key != VK_RIGHT && key != VK_UP && key != VK_DOWN) return false;
+    bool shift = GetKeyState(VK_SHIFT) < 0;
+    bool ctrl  = GetKeyState(VK_CONTROL) < 0;
+    bool alt   = GetKeyState(VK_MENU) < 0;
+    // 無効なボタンは実行しない
+    auto Press = [this](int index) {
+        if (IsWindowEnabled(m_buttons[index])) OnButton(index);
+    };
+    if (alt) {
+        if (key == VK_LEFT)  Press(BTN_PREV_EDGE);
+        if (key == VK_RIGHT) Press(BTN_NEXT_EDGE);
+        if (key == VK_UP)    Press(BTN_MARK_OUT);
+        if (key == VK_DOWN)  Press(BTN_MARK_IN);
+    } else if (ctrl) {
+        if (key == VK_LEFT)  Press(BTN_STEP_BACK);
+        if (key == VK_RIGHT) Press(BTN_STEP_FWD);
+    } else {
+        int step = shift ? 10 : 1;
+        int dx = key == VK_LEFT ? -step : key == VK_RIGHT ? step : 0;
+        int dy = key == VK_UP ? -step : key == VK_DOWN ? step : 0;
+        MoveBox(dx, dy);
+    }
+    return true;
+}
+
+// 解析キーの処理
+bool EditResult::OnChar(wchar_t ch, bool repeat) {
+    if (m_drag != Drag::None) return true;
+    int index = -1;
+    switch (ch) {
+    case L'<': index = BTN_TRACK_LEFT; break;
+    case L':': index = BTN_TRACK_LEFT1; break;
+    case L';': index = BTN_TRACK_RIGHT1; break;
+    case L'>': index = BTN_TRACK_RIGHT; break;
+    default: return false;
+    }
+    // 連続解析は長押しを無視
+    if (repeat && (index == BTN_TRACK_LEFT || index == BTN_TRACK_RIGHT)) return true;
+    if (IsWindowEnabled(m_buttons[index])) OnButton(index);
+    return true;
 }
 
 // 再生速度の倍率
@@ -295,6 +432,16 @@ EditResult::Hit EditResult::HitTest(POINT p) const {
     for (int i = 0; i < 4; i++) {
         if (std::abs(p.x - corners[i].x) <= rad && std::abs(p.y - corners[i].y) <= rad) return static_cast<Hit>(i);
     }
+    // 辺の判定
+    int er = utils::FromDIP(5, m_dpi);
+    if (p.y >= r.top && p.y <= r.bottom) {
+        if (std::abs(p.x - r.left) <= er) return HIT_LEFT;
+        if (std::abs(p.x - r.right) <= er) return HIT_RIGHT;
+    }
+    if (p.x >= r.left && p.x <= r.right) {
+        if (std::abs(p.y - r.top) <= er) return HIT_TOP;
+        if (std::abs(p.y - r.bottom) <= er) return HIT_BOTTOM;
+    }
     if (PtInRect(&r, p)) return HIT_INSIDE;
     return PtInRect(&img, p) ? HIT_EMPTY : HIT_NONE;
 }
@@ -308,12 +455,22 @@ void EditResult::OnMouseDown(POINT p) {
     cv::Point2d ip = ToImage(p, v);
     cv::Rect2d r;
     if (h != HIT_EMPTY) r = m_tracker->Results()[m_pos];
+    // 取り消し用に保存
+    m_savedResults = m_tracker->Results();
+    m_savedFound   = m_tracker->Found();
     if (h == HIT_INSIDE) {
         m_drag   = Drag::Move;
         m_anchor = ip - r.tl();
     } else if (h == HIT_EMPTY) {
         m_drag   = Drag::Corner;
         m_anchor = ip;
+    } else if (h == HIT_LEFT || h == HIT_RIGHT) {
+        // 対辺を固定
+        m_drag     = Drag::EdgeX;
+        m_anchor.x = h == HIT_LEFT ? r.x + r.width : r.x;
+    } else if (h == HIT_TOP || h == HIT_BOTTOM) {
+        m_drag     = Drag::EdgeY;
+        m_anchor.y = h == HIT_TOP ? r.y + r.height : r.y;
     } else {
         // つまんだ角の対角を固定
         cv::Point2d c[4] = { r.tl(), { r.x + r.width, r.y }, r.br(), { r.x, r.y + r.height } };
@@ -321,6 +478,16 @@ void EditResult::OnMouseDown(POINT p) {
         m_anchor = c[(h + 2) % 4];
     }
     SetCapture(m_hwnd);
+}
+
+// ドラッグを破棄して元に戻す
+void EditResult::CancelDrag() {
+    if (m_drag == Drag::None) return;
+    m_drag = Drag::None;
+    ReleaseCapture();
+    m_tracker->RestoreResults(m_savedResults, m_savedFound);
+    if (m_list) m_list->RefreshAll();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
 void EditResult::OnMouseMove(POINT p) {
@@ -333,6 +500,16 @@ void EditResult::OnMouseMove(POINT p) {
         r = cv::Rect2d(std::min(m_anchor.x, ip.x), std::min(m_anchor.y, ip.y),
                        std::abs(ip.x - m_anchor.x), std::abs(ip.y - m_anchor.y));
         if (r.width < 1 || r.height < 1) return;
+    } else if (m_drag == Drag::EdgeX) {
+        r = m_tracker->Results()[m_pos];
+        r.x     = std::min(m_anchor.x, ip.x);
+        r.width = std::abs(ip.x - m_anchor.x);
+        if (r.width < 1) return;
+    } else if (m_drag == Drag::EdgeY) {
+        r = m_tracker->Results()[m_pos];
+        r.y      = std::min(m_anchor.y, ip.y);
+        r.height = std::abs(ip.y - m_anchor.y);
+        if (r.height < 1) return;
     } else {
         r = m_tracker->Results()[m_pos];
         r.x = std::clamp(ip.x - m_anchor.x, 0.0, m_frame.cols - r.width);
@@ -365,14 +542,6 @@ void EditResult::DrawResult(HDC hdc, const View& v) {
         DeleteObject(bm);
         DeleteDC(src);
 
-        // 四隅のつまみ
-        int hs = utils::FromDIP(4, m_dpi);
-        POINT corners[4] = { { r.left, r.top }, { r.right, r.top }, { r.right, r.bottom }, { r.left, r.bottom } };
-        for (const POINT& p : corners) {
-            RECT h = { p.x - hs, p.y - hs, p.x + hs, p.y + hs };
-            FillRect(hdc, &h, (HBRUSH)GetStockObject(WHITE_BRUSH));
-            FrameRect(hdc, &h, (HBRUSH)GetStockObject(BLACK_BRUSH));
-        }
         SetTextColor(hdc, RGB(0, 255, 0));
         TextOutW(hdc, v.x + 6, v.y + 4, L"OK", 2);
     } else {
@@ -444,10 +613,8 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
 
             // 下: スライダー
             int h   = self->TrackbarHeight();
-            int lw  = self->LabelWidth();
             int top = H - self->BottomHeight();
-            SetWindowPos(self->m_frameLabel, nullptr, 0, top, lw, h, SWP_NOZORDER);
-            SetWindowPos(self->m_trackbar, nullptr, lw, top, W - lw, h, SWP_NOZORDER);
+            SetWindowPos(self->m_trackbar, nullptr, 0, top, W, h, SWP_NOZORDER);
 
             // ボタンは、スライダーの下に中央寄せで並べる
             // モードのボタンの右に、"Track" と解析のボタンを並べる
@@ -455,12 +622,22 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             int bh  = DIP(28);
             int gap = DIP(2);
             int tw  = DIP(40); // "Track" の幅
-            int total = bw * BTN_COUNT + tw + gap * BTN_COUNT;
+            int mw  = DIP(28); // 区間ボタンの幅
+            int lw  = self->LabelWidth();
+            int total = bw * (BTN_COUNT - BTN_TO_START) + mw * BTN_TO_START + lw * 3 + tw + gap * (BTN_COUNT + 3);
             int x   = (W - total) / 2;
             int y   = top + h + (self->ButtonRowHeight() - bh) / 2;
+            auto PlaceLabel = [&](HWND label) {
+                SetWindowPos(label, nullptr, x, y, lw, bh, SWP_NOZORDER);
+                x += lw + gap;
+            };
+            PlaceLabel(self->m_startLabel);
             for (int i = 0; i < BTN_COUNT; i++) {
-                SetWindowPos(self->m_buttons[i], nullptr, x, y, bw, bh, SWP_NOZORDER);
-                x += bw + gap;
+                int w = i < BTN_TO_START ? mw : bw;
+                SetWindowPos(self->m_buttons[i], nullptr, x, y, w, bh, SWP_NOZORDER);
+                x += w + gap;
+                if (i == BTN_IN_MINUS) PlaceLabel(self->m_frameLabel);
+                if (i == BTN_MARK_OUT) PlaceLabel(self->m_endLabel);
                 if (i == BTN_MODE) {
                     SetWindowPos(self->m_trackLabel, nullptr, x, y + DIP(4), tw, DIP(20), SWP_NOZORDER);
                     x += tw + gap;
@@ -482,7 +659,19 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         return 0;
     }
 
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        // 長押しの連続切り替えを防止
+        if (wp == VK_SPACE && (lp & (1 << 30))) return 0;
+        if (self->OnKey(wp)) return 0;
+        break;
+
+    case WM_CHAR:
+        if (self->OnChar(static_cast<wchar_t>(wp), (lp & (1 << 30)) != 0)) return 0;
+        break;
+
     case WM_LBUTTONDOWN:
+        SetFocus(hwnd);
         self->OnMouseDown({ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) });
         return 0;
 
@@ -506,6 +695,8 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             switch (self->HitTest(p)) {
             case HIT_TL: case HIT_BR: cur = IDC_SIZENWSE; break;
             case HIT_TR: case HIT_BL: cur = IDC_SIZENESW; break;
+            case HIT_LEFT: case HIT_RIGHT: cur = IDC_SIZEWE; break;
+            case HIT_TOP: case HIT_BOTTOM: cur = IDC_SIZENS; break;
             case HIT_INSIDE: cur = IDC_SIZEALL; break;
             case HIT_EMPTY:  cur = IDC_CROSS; break;
             default: break;
@@ -522,18 +713,35 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             self->OnSpeedChanged();
         } else if (HIWORD(wp) == BN_CLICKED && LOWORD(wp) >= ID_BTN_FIRST && LOWORD(wp) < ID_BTN_FIRST + BTN_COUNT) {
             self->OnButton(LOWORD(wp) - ID_BTN_FIRST);
+            // キー操作のためフォーカスを戻す
+            SetFocus(hwnd);
+        } else if (LOWORD(wp) == ID_METHOD && HIWORD(wp) == CBN_CLOSEUP) {
+            SetFocus(hwnd);
         }
         return 0;
 
     case WM_TIMER:
         if (wp == TIMER_PLAY) self->StepPlay();
+        if (wp == TIMER_TRACK) self->OnTrackTimer();
         return 0;
 
     case WM_HSCROLL:
         if (reinterpret_cast<HWND>(lp) == self->m_trackbar) {
             self->StopPlay();
+            self->StopTrack();
             self->ShowFrame(static_cast<int>(SendMessage(self->m_trackbar, TBM_GETPOS, 0, 0)));
+            if (LOWORD(wp) == TB_ENDTRACK) SetFocus(hwnd);
         }
+        return 0;
+
+    case WM_APP_RESULTLIST_SELECTED:
+        self->StopPlay();
+        self->StopTrack();
+        self->Goto(static_cast<int>(wp));
+        return 0;
+
+    case WM_APP_RESULTLIST_DELETE:
+        if (self->m_list) self->DeleteResults(self->m_list->SelectedRows());
         return 0;
 
     case WM_APP_RESULTLIST_CLOSED:
@@ -549,6 +757,7 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         // 本体へ通知 (操作ボタンの再有効化用)
         PostMessage(self->m_parent, WM_APP_EDITRESULT_CLOSED, 0, 0);
         self->StopPlay();
+        self->m_tracker->EndTrack();
         if (self->m_font) DeleteObject(self->m_font);
         if (self->m_labelFont) DeleteObject(self->m_labelFont);
         delete self;
@@ -581,8 +790,8 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     dlg->m_parent      = parent;
     dlg->m_dpi         = GetDpiForWindow(parent);
 
-    // 結果も確定範囲もなければ、今の範囲を使う
-    if (!tracker->HasResult() && !tracker->RangeIsSet()) tracker->SetRange(tracker->GetSelectRange(edit_handle));
+    // 新規解析時は現在の範囲を確定
+    if (!tracker->HasResult() && !tracker->RangeIsSet()) tracker->CommitRange(tracker->GetSelectRange(edit_handle));
 
     // Wnd Scale が有効ならモニタに対する割合
     // 無効ならプロジェクトの解像度で表示する。
@@ -599,7 +808,7 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     if (info.rate > 0 && info.scale > 0) {
         dlg->m_fps = static_cast<double>(info.rate) / info.scale;
     }
-    int client_w = std::max(utils::FromDIP(700, dlg->m_dpi), static_cast<int>(info.width * scale));
+    int client_w = std::max(utils::FromDIP(930, dlg->m_dpi), static_cast<int>(info.width * scale));
     int client_h = static_cast<int>(info.height * scale) + dlg->TopHeight() + dlg->BottomHeight();
 
     DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
@@ -653,6 +862,17 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
         WS_VISIBLE | WS_CHILD | SS_CENTER | SS_CENTERIMAGE,
         0, 0, 0, 0, hwnd, nullptr, hInst, nullptr);
 
+    // 解析区間のフレーム番号
+    auto CreateFrameLabel = [&]() {
+        return CreateWindowExW(
+            0, WC_STATIC, L"",
+            WS_VISIBLE | WS_CHILD | SS_CENTER | SS_CENTERIMAGE,
+            0, 0, 0, 0, hwnd, nullptr, hInst, nullptr);
+    };
+    dlg->m_startLabel = CreateFrameLabel();
+    dlg->m_endLabel   = CreateFrameLabel();
+    dlg->SetMarks(0, dlg->LastPos());
+
     // フレームのスライダー
     dlg->m_trackbar = CreateWindowExW(
         0, TRACKBAR_CLASS, nullptr,
@@ -697,7 +917,9 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
 
     // 結果一覧を右隣に表示
     dlg->m_list = ResultList::Create(hwnd, tracker, hInst);
+    if (dlg->m_list) dlg->m_list->SetMarks(dlg->m_markIn, dlg->m_markOut);
     dlg->ShowFrame(0);
+    SetFocus(hwnd);
 
     return dlg;
 }

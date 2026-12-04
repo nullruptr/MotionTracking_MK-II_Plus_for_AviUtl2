@@ -44,3 +44,7 @@ constexpr UINT WM_APP_PRETRACK_CLOSED = WM_APP + 3;
 constexpr UINT WM_APP_EDITRESULT_CLOSED = WM_APP + 4;
 // ResultList が閉じられたときに、所有者(EditResult)へ通知するメッセージ
 constexpr UINT WM_APP_RESULTLIST_CLOSED = WM_APP + 5;
+// 結果一覧で選んだ行の通知
+constexpr UINT WM_APP_RESULTLIST_SELECTED = WM_APP + 6;
+// 結果一覧の選択行の削除要求
+constexpr UINT WM_APP_RESULTLIST_DELETE = WM_APP + 7;

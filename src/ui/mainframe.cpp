@@ -493,6 +493,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     if (!EditResult::Create(hwnd, &self->m_tracker, self->m_hInst, self->m_edit_handle, self->m_hueValue, self->m_wndScale, method)) {
                         EnableOperationButtons(hwnd, TRUE);
                     }
+                    UpdateRangeLabel(hwnd, self->m_tracker);
                     SetFocus(nullptr);
                     return 0;
                 }

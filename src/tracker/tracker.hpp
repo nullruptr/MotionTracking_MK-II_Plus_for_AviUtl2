@@ -71,6 +71,18 @@ public:
     bool SelectObject(EDIT_HANDLE* edit, int hueValue, double wndScale);
     // 指定位置の結果を書き換える
     void SetResult(int pos, const cv::Rect2d& rect);
+    // 保存した結果へ戻す
+    void RestoreResults(std::vector<cv::Rect2d> results, std::vector<bool> found) {
+        m_track_result = std::move(results);
+        m_track_found  = std::move(found);
+    }
+    // 指定位置の結果を削除
+    void EraseResult(int pos);
+    // 指定位置の結果を起点に追跡を準備
+    bool BeginTrack(EDIT_HANDLE* edit, TrackingMethod method, int pos);
+    // 指定位置を追跡して結果を更新
+    bool TrackTo(EDIT_HANDLE* edit, int pos);
+    void EndTrack() { m_stepTracker.release(); }
     // 現在の Range モードで範囲を取得 (取れなければ 0~最大フレーム)
     RangeResult GetSelectRange(EDIT_HANDLE* edit);
     // トラッキング結果をトラックバー付きウィンドウでプレビュー表示
@@ -85,7 +97,6 @@ public:
     }
     int  RangeStart() const { return m_range.start; }
     int  RangeEnd()   const { return m_range.end; }
-    void SetRange(const RangeResult& r) { m_range = r; }
     void SetRangeMode(int mode) { m_rangeMode = mode; }
     bool RangeIsSet() const { return m_rangeSet; }
     bool HasSelection() const { return m_selectObj; }
@@ -136,6 +147,8 @@ private:
     double     m_wndScale  = 1.01;
     cv::Mat    m_image;
     cv::Rect2d m_boundingBox;
+    cv::Ptr<cv::Tracker> m_stepTracker; // コマ送り解析用
+    cv::Rect   m_stepBox;               // 直前の追跡結果
     int        m_selectFrame = -1; // 対象を選択したフレーム
     bool       m_selectObj = false;
     bool       m_startSel  = false;

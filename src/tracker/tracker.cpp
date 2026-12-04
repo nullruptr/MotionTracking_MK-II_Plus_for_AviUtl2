@@ -35,6 +35,68 @@ void Tracker::SetResult(int pos, const cv::Rect2d& rect) {
     m_track_found[pos]  = true;
 }
 
+void Tracker::EraseResult(int pos) {
+    if (!IsAnalyzed(pos)) return;
+    m_track_result[pos] = {};
+    m_track_found[pos]  = false;
+}
+
+cv::Mat Tracker::RenderFrame(EDIT_HANDLE* edit, int frame) {
+    // Pre-track のフィルタを適用
+    if (m_pretrack.bgs_enable || m_pretrack.hsv_enable) {
+        cv::Mat filtered = pretrack_apply(m_pretrack, edit, m_range.start, m_range.end, frame);
+        if (!filtered.empty()) return filtered;
+    }
+    cv::Mat image;
+    edit->rendering_scene_video(frame, &image,
+        [](void* param, int, const void* buffer, int w, int h, int pitch) {
+            cv::Mat rgba(h, w, CV_8UC4, const_cast<void*>(buffer), static_cast<size_t>(pitch));
+            cv::cvtColor(rgba, *static_cast<cv::Mat*>(param), cv::COLOR_RGBA2BGR);
+        });
+    edit->wait_rendering_task();
+    return image;
+}
+
+bool Tracker::BeginTrack(EDIT_HANDLE* edit, TrackingMethod method, int pos) {
+    if (!IsAnalyzed(pos) || !m_track_found[pos]) return false;
+    cv::Mat image = RenderFrame(edit, m_range.start + pos);
+    if (image.empty()) return false;
+    const cv::Rect2d& r = m_track_result[pos];
+    m_stepBox = cv::Rect(cvRound(r.x), cvRound(r.y), cvRound(r.width), cvRound(r.height))
+              & cv::Rect(0, 0, image.cols, image.rows);
+    if (m_stepBox.empty()) return false;
+    m_stepTracker = CreateTracker(method);
+    if (!m_stepTracker) return false;
+    try {
+        m_stepTracker->init(image, m_stepBox);
+    } catch (...) {
+        MessageBoxA(nullptr, "Error initializing tracker", "OpenCV3 Error", MB_OK | MB_TOPMOST);
+        EndTrack();
+        return false;
+    }
+    return true;
+}
+
+bool Tracker::TrackTo(EDIT_HANDLE* edit, int pos) {
+    if (!m_stepTracker) return false;
+    cv::Mat image = RenderFrame(edit, m_range.start + pos);
+    if (image.empty()) return false;
+    cv::Rect box = m_stepBox;
+    bool found = false;
+    try {
+        found = m_stepTracker->update(image, box);
+    } catch (...) {
+        logger->error(logger, L"TrackTo: update failed");
+    }
+    box &= cv::Rect(0, 0, image.cols, image.rows);
+    if (box.empty()) found = false;
+    // 失敗時は直前の四角を残す
+    if (found) m_stepBox = box;
+    SetResult(pos, m_stepBox);
+    m_track_found[pos] = found;
+    return found;
+}
+
 RangeResult Tracker::GetSelectRange(EDIT_HANDLE* edit_handle) {
     struct Param { RangeResult range; int mode; } p{ {}, m_rangeMode };
     edit_handle->call_edit_section_param(&p, [](void* param, EDIT_SECTION* edit) {
@@ -294,8 +356,8 @@ bool Tracker::Analyze(EDIT_HANDLE* edit, TrackingMethod method) {
         int64 start_time = cv::getTickCount();
         int64 prev_stamp = start_time;
 
-        // 最初の1枚目は、SelectObject のレンダリング結果を代入
-        image = m_image;
+        // 描画失敗に備えた初期画像
+        image = m_image.clone();
 
         for (int frame = m_range.start; frame <= m_range.end; frame++) {
             // キャンセルフラグがたったら、結果クリアしてbreak
@@ -303,23 +365,9 @@ bool Tracker::Analyze(EDIT_HANDLE* edit, TrackingMethod method) {
                 Clear(ClearMode::Partial);
                 break;
             }
-            if (frame + 1 <= m_range.end) {
-                edit->rendering_scene_video(frame + 1, &image,
-                    [](void* param, int, const void* buffer, int w, int h, int pitch) {
-                        auto* img = static_cast<cv::Mat*>(param);
-                        cv::Mat rgba(h, w, CV_8UC4, const_cast<void*>(buffer), (size_t)pitch);
-                        // BGRAではトラッキングができないものがあるため、RGBに変換（CSRTなど）
-                        cv::cvtColor(rgba, *img, cv::COLOR_RGBA2BGR);
-                });
-            }
-
-            edit->wait_rendering_task();
-
-            // Pre-track のフィルタを適用
-            if (frame + 1 <= m_range.end && (m_pretrack.bgs_enable || m_pretrack.hsv_enable)) {
-                cv::Mat filtered = pretrack_apply(m_pretrack, edit, m_range.start, m_range.end, frame + 1);
-                if (!filtered.empty()) image = filtered;
-            }
+            // 現在のフレームを取得
+            cv::Mat current = RenderFrame(edit, frame);
+            if (!current.empty()) image = current;
 
             if (!track_init) {
                 try {

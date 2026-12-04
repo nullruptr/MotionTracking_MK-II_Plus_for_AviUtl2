@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <vector>
 #include <opencv2/core.hpp>
 #include "tracker/tracker.hpp"
 
@@ -20,14 +21,16 @@ private:
     HWND         m_hwnd        = nullptr;
     HWND         m_parent      = nullptr; // 呼び出し元ウィンドウ
     HWND         m_trackbar    = nullptr;
-    HWND         m_frameLabel  = nullptr; // フレーム番号
+    HWND         m_frameLabel  = nullptr; // 現在のフレーム番号
+    HWND         m_startLabel  = nullptr; // 解析開始フレーム
+    HWND         m_endLabel    = nullptr; // 解析終了フレーム
     HWND         m_speedLabel  = nullptr;
     HWND         m_speedEdit   = nullptr; // 再生速度の倍率
     HWND         m_speedX      = nullptr;
     HWND         m_methodLabel = nullptr;
     HWND         m_methodCombo = nullptr; // トラッキング手法
     HWND         m_trackLabel  = nullptr; // "Track"
-    HWND         m_buttons[13] = {};      // 再生・コマ送り・Track のボタン
+    HWND         m_buttons[17] = {};      // 再生・コマ送り・Track のボタン
     HFONT        m_font        = nullptr;
     HFONT        m_labelFont   = nullptr;
     Tracker*     m_tracker     = nullptr;
@@ -36,6 +39,8 @@ private:
     int          m_hueValue    = 180;
     UINT         m_dpi         = 96;
     int          m_pos         = 0;       // 表示中のフレーム位置
+    int          m_markIn      = 0;       // 解析開始位置
+    int          m_markOut     = 0;       // 解析終了位置
     cv::Mat      m_frame;                 // 表示中の画像 (BGRA)
 
     int          m_playDir     = 0;       // 現在の再生方向 (1: 順方向, -1: 逆方向, 0: 停止)
@@ -46,10 +51,12 @@ private:
     double       m_speed       = 1.0;     // 再生速度の倍率
 
     // マウス操作
-    enum Hit { HIT_TL, HIT_TR, HIT_BR, HIT_BL, HIT_INSIDE, HIT_EMPTY, HIT_NONE };
-    enum class Drag { None, Corner, Move };
+    enum Hit { HIT_TL, HIT_TR, HIT_BR, HIT_BL, HIT_LEFT, HIT_RIGHT, HIT_TOP, HIT_BOTTOM, HIT_INSIDE, HIT_EMPTY, HIT_NONE };
+    enum class Drag { None, Corner, EdgeX, EdgeY, Move };
     Drag         m_drag   = Drag::None;
     cv::Point2d  m_anchor;                // Corner: 固定する対角。Move: つかんだ位置の差
+    std::vector<cv::Rect2d> m_savedResults; // ドラッグ前の結果
+    std::vector<bool>       m_savedFound;   // ドラッグ前の判定
 
     // 画像の表示領域 (x, y, w, h) と、画像座標 -> 画面座標の倍率
     // top: 表示領域のウィンドウ内での上端
@@ -65,6 +72,7 @@ private:
     Hit  HitTest(POINT p) const;
     void OnMouseDown(POINT p);
     void OnMouseMove(POINT p);
+    void CancelDrag();
 
     int  TopHeight() const;
     int  TrackbarHeight() const;
@@ -75,15 +83,25 @@ private:
     int  TimerInterval() const;
 
     void Goto(int pos);
+    void SetMarks(int in, int out);
     void StartPlay(int dir);
     void StopPlay();
     void StepPlay();
     void UpdateButtons();
+    void EnableButtons();
     void StartTrack(int dir);
     void StopTrack();
     void TrackStep(int dir);
+    bool CanTrack(int dir) const;
+    bool PrepareTrack(int dir);
+    bool AdvanceTrack(int dir);
+    void OnTrackTimer();
     void JumpToEdge(int dir);
     void OnButton(int index);
+    bool OnKey(WPARAM key);
+    bool OnChar(wchar_t ch, bool repeat);
+    void MoveBox(int dx, int dy);
+    void DeleteResults(const std::vector<int>& rows);
     void OnSpeedChanged();
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
