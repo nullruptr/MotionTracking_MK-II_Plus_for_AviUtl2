@@ -89,8 +89,11 @@ public:
     void SetRangeMode(int mode) { m_rangeMode = mode; }
     bool RangeIsSet() const { return m_rangeSet; }
     bool HasSelection() const { return m_selectObj; }
-    void CommitRange(EDIT_HANDLE* edit) { m_range = GetSelectRange(edit); m_rangeSet = true; }
-    void ClearRange() { m_range = {}; m_rangeSet = false; }
+    // 開始フレームが変わると選び直しが必要
+    bool NeedsReselect(const RangeResult& r) const { return m_selectObj && r.start != m_selectFrame; }
+    void CommitRange(const RangeResult& r);
+    // 結果の位置合わせに使うので m_range は残す
+    void ClearRange() { m_rangeSet = false; }
     PreTrackSettings& PreTrackParams() { return m_pretrack; }
 
     // 解析情報をプログレスバーに渡すため
@@ -133,6 +136,7 @@ private:
     double     m_wndScale  = 1.01;
     cv::Mat    m_image;
     cv::Rect2d m_boundingBox;
+    int        m_selectFrame = -1; // 対象を選択したフレーム
     bool       m_selectObj = false;
     bool       m_startSel  = false;
     bool       m_cv3_err   = false;

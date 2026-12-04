@@ -124,21 +124,86 @@ static void UpdateRangeLabel(HWND hwnd, const Tracker& t) {
     SetWindowText(GetDlgItem(hwnd, (int)IDC_Button::RangeFrames), buf);
 }
 
-// 範囲が未設定、または確定済みの範囲と現在の範囲が違う場合、続行確認
-static bool ConfirmRange(HWND hwnd, Tracker& t, EDIT_HANDLE* edit) {
+static bool IsRangeChanged(const Tracker& t, const RangeResult& r) {
+    return r.start != t.RangeStart() || r.end != t.RangeEnd();
+}
+
+// 結果が破棄される場合、続行確認
+static bool ConfirmDiscard(HWND hwnd, const Tracker& t, const RangeResult& r) {
+    if (!t.HasResult() || !IsRangeChanged(t, r)) return true;
+    return MessageBoxW(hwnd,
+        config->translate(config, L"The tracking results will be discarded.\nDo you want to continue?"),
+        L"Operation Error", MB_YESNO | MB_ICONWARNING) == IDYES;
+}
+
+// 範囲を確定 (false なら呼び出し元の処理を中止)
+static bool ApplyRange(HWND hwnd, Tracker& t, const RangeResult& r) {
+    bool reselect = t.NeedsReselect(r);
+    if (reselect) {
+        if (MessageBoxW(hwnd,
+            config->translate(config, L"The analysis range has changed.\nDo you want to run Select Object again?"),
+            L"Operation Error", MB_YESNO | MB_ICONWARNING) != IDYES) return false;
+    } else if (!ConfirmDiscard(hwnd, t, r)) {
+        return false;
+    }
+    t.CommitRange(r);
+    UpdateRangeLabel(hwnd, t);
+    // Select Object を開く
+    if (reselect) PostMessage(hwnd, WM_COMMAND, MAKEWPARAM((int)IDC_Button::SelectObject, BN_CLICKED), 0);
+    return !reselect;
+}
+
+// IDYES: 現在の範囲に更新, IDNO: 確定範囲のまま, IDCANCEL: 中止
+static int AskRangeUpdate(HWND hwnd, const Tracker& t, const RangeResult& cur) {
+    wchar_t msg[512];
+    swprintf_s(msg, L"%ls\n\nSet: %d ~ %d\nCurrent: %d ~ %d",
+        config->translate(config, L"The analysis range has changed.\nDo you want to update to the current range?\n(Yes: update and discard results / No: keep the set range)"),
+        t.RangeStart(), t.RangeEnd(), cur.start, cur.end);
+    return MessageBoxW(hwnd, msg, L"Operation Error", MB_YESNOCANCEL | MB_ICONWARNING);
+}
+
+// 範囲が未設定の場合、現在の範囲で確定してよいか確認
+static bool ConfirmUnsetRange(HWND hwnd, Tracker& t, const RangeResult& cur) {
+    wchar_t msg[256];
+    swprintf_s(msg, L"%ls\n\nFrame: %d ~ %d",
+        config->translate(config, L"The analysis range is not set.\nDo you want to continue with the current range?"),
+        cur.start, cur.end);
+    if (MessageBoxW(hwnd, msg, L"Operation Error", MB_YESNO | MB_ICONWARNING) != IDYES) return false;
+    return ApplyRange(hwnd, t, cur);
+}
+
+// Select Object 前の範囲確認
+static bool PrepareSelect(HWND hwnd, Tracker& t, EDIT_HANDLE* edit) {
     RangeResult cur = t.GetSelectRange(edit);
     if (!t.RangeIsSet()) {
-        if (!t.HasSelection()) return true;
-        wchar_t msg[256];
-        swprintf_s(msg, L"%ls\n\nFrame: %d ~ %d",
-            config->translate(config, L"The analysis range is not set.\nDo you want to continue with the current range?"),
-            cur.start, cur.end);
-        if (MessageBoxW(hwnd, msg, L"Operation Error", MB_YESNO | MB_ICONWARNING) != IDYES) return false;
-        t.CommitRange(edit);
-        UpdateRangeLabel(hwnd, t);
-        return true;
+        if (!t.HasResult()) return true;
+        if (!ConfirmDiscard(hwnd, t, cur)) return false;
+    } else {
+        if (!IsRangeChanged(t, cur)) return true;
+        int answer = AskRangeUpdate(hwnd, t, cur);
+        if (answer != IDYES) return answer == IDNO;
     }
-    if (cur.start == t.RangeStart() && cur.end == t.RangeEnd()) return true;
+    // 直後に選び直すので案内は不要
+    t.CommitRange(cur);
+    UpdateRangeLabel(hwnd, t);
+    return true;
+}
+
+// Analyze 前の範囲確認
+static bool PrepareAnalyze(HWND hwnd, Tracker& t, EDIT_HANDLE* edit) {
+    RangeResult cur = t.GetSelectRange(edit);
+    if (!t.RangeIsSet()) return !t.HasSelection() || ConfirmUnsetRange(hwnd, t, cur);
+    if (!IsRangeChanged(t, cur)) return true;
+    int answer = AskRangeUpdate(hwnd, t, cur);
+    if (answer != IDYES) return answer == IDNO;
+    return ApplyRange(hwnd, t, cur);
+}
+
+// Edit Result 前の範囲確認 (結果があれば結果の範囲で編集)
+static bool ConfirmRange(HWND hwnd, Tracker& t, EDIT_HANDLE* edit) {
+    RangeResult cur = t.GetSelectRange(edit);
+    if (!t.RangeIsSet()) return t.HasResult() || !t.HasSelection() || ConfirmUnsetRange(hwnd, t, cur);
+    if (!IsRangeChanged(t, cur)) return true;
     wchar_t msg[256];
     swprintf_s(msg, L"%ls\n\nSet: %d ~ %d\nCurrent: %d ~ %d",
         config->translate(config, L"The analysis range has changed.\nAre you sure you want to continue?"),
@@ -406,10 +471,11 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     if (HIWORD(wparam) == CBN_SELCHANGE) SetFocus(nullptr);
                     return 0;
                 case IDC_Button::RangeSet:
-                    self->m_tracker.CommitRange(self->m_edit_handle);
-                    UpdateRangeLabel(hwnd, self->m_tracker);
+                {
+                    ApplyRange(hwnd, self->m_tracker, self->m_tracker.GetSelectRange(self->m_edit_handle));
                     SetFocus(nullptr);
                     return 0;
+                }
                 case IDC_Button::RangeClear:
                     self->m_tracker.ClearRange();
                     UpdateRangeLabel(hwnd, self->m_tracker);
@@ -455,6 +521,10 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                 }
                 case IDC_Button::SelectObject:
                 {
+                    if (!PrepareSelect(hwnd, self->m_tracker, self->m_edit_handle)) {
+                        SetFocus(nullptr);
+                        return 0;
+                    }
                     EnableOperationButtons(hwnd, FALSE);
                     logger->info(logger, L"SelectObject: start");
                     self->m_tracker.SelectObject(self->m_edit_handle, self->m_hueValue, self->m_wndScale);
@@ -465,7 +535,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                 }
                 case IDC_Button::Analyze:
                 {
-                    if (!ConfirmRange(hwnd, self->m_tracker, self->m_edit_handle)) {
+                    if (!PrepareAnalyze(hwnd, self->m_tracker, self->m_edit_handle)) {
                         SetFocus(nullptr);
                         return 0;
                     }

@@ -60,6 +60,22 @@ RangeResult Tracker::GetSelectRange(EDIT_HANDLE* edit_handle) {
     return p.range;
 }
 
+void Tracker::CommitRange(const RangeResult& r) {
+    bool reselect = NeedsReselect(r);
+    // 範囲が変われば古い結果は破棄
+    if (r.start != m_range.start || r.end != m_range.end) {
+        m_track_result.clear();
+        m_track_found.clear();
+    }
+    m_range    = r;
+    m_rangeSet = true;
+    if (!reselect) return;
+    // 開始フレームが変われば選択も破棄
+    m_boundingBox = {};
+    m_selectObj   = false;
+    m_image.release();
+}
+
 bool Tracker::SelectObject(EDIT_HANDLE* edit_handle, int hueValue, double wndScale) {
 
     // 色相をメンバ変数に
@@ -68,6 +84,8 @@ bool Tracker::SelectObject(EDIT_HANDLE* edit_handle, int hueValue, double wndSca
     // 前回の状態を保存
     cv::Rect2d prevBoundingBox = m_boundingBox;
     bool prevSelectObj = m_selectObj;
+    cv::Mat prevImage = m_image.clone();
+    RangeResult prevRange = m_range;
 
 
     // 未確定なら現在の範囲を使う (対象確定時に確定)
@@ -148,6 +166,8 @@ bool Tracker::SelectObject(EDIT_HANDLE* edit_handle, int hueValue, double wndSca
                 // 前回の状態を復元
                 m_boundingBox = prevBoundingBox;
                 m_selectObj   = prevSelectObj;
+                m_image       = prevImage;
+                m_range       = prevRange;
                 PostMessage(hwnd, WM_CLOSE, 0, 0);
                 return false;
             }
@@ -158,14 +178,14 @@ bool Tracker::SelectObject(EDIT_HANDLE* edit_handle, int hueValue, double wndSca
             HWND hwnd = FindWindowA(nullptr, "Object Selection");
             if (hwnd && GetForegroundWindow() == hwnd) {
                 PostMessage(hwnd, WM_CLOSE, 0, 0);
-                if (m_selectObj) m_rangeSet = true;
+                if (m_selectObj) { m_rangeSet = true; m_selectFrame = m_range.start; }
                 return m_selectObj;
             }
         }
 
         // × で結果格納
         if (!static_cast<bool>(cv::getWindowProperty("Object Selection", cv::WND_PROP_VISIBLE))) {
-            if (m_selectObj) m_rangeSet = true;
+            if (m_selectObj) { m_rangeSet = true; m_selectFrame = m_range.start; }
             return m_selectObj;  // 選択していれば true、していなければ false
         }
     }
