@@ -272,19 +272,14 @@ bool InsertObject::Insert(
         int layer = edit->info->layer;
         for (const auto& g : *p->groups) {
             std::string alias = make_alias(p->type, *p->fixedFrm, g.vi_start, g.vi_end, p->ignoreAspectRatio);
-                bool inserted = false;
-                for (int i = 0; i < static_cast<int>(edit->info->layer_max); i++) {
-                    OBJECT_HANDLE handle = edit->create_object_from_alias(
-                        alias.c_str(), layer, g.start, g.end - g.start + 1);
-                    if (handle) {
-                        inserted = true;
-                        break;
-                    }
-                    if (layer > edit->info->layer_max) {
-                        break;
-                    }
-                    layer += 1;
+            // 選択レイヤーから最大の次の空きレイヤーまで試行
+            bool inserted = false;
+            for (int last = std::max(layer, edit->info->layer_max + 1); layer <= last; layer++) {
+                if (edit->create_object_from_alias(alias.c_str(), layer, g.start, g.end - g.start + 1)) {
+                    inserted = true;
+                    break;
                 }
+            }
             if (!inserted) { // insert 失敗時
                 p->ok = false;
                 return;
