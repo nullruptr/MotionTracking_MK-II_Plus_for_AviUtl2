@@ -1,63 +1,13 @@
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
+#include <string>
 #include "insert_object.hpp"
+#include "constants.hpp"
 #include "savgol/savgol.hpp"
 
-std::string InsertObject::make_alias(const std::vector<FRMFIX>& fixedFrm, int vi_start, int vi_end, bool ignoreAspectRatio) {
-    std::string s;
-    s += "[Object]\n";
-    s += "frame=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        s += std::to_string(fixedFrm[i].frame);
-        if (i < vi_end) s += ",";
-    }
-    s += "\n";
-    s += "[Object.0]\n";
-    s += "effect.name=図形\n";
-    s += "図形の種類=四角形\n";
-    s += "サイズ=100\n";
-    s += "縦横比=0.00\n";
-    s += "ライン幅=4\n";
-    s += "色=00ff00\n";
-    s += "角を丸くする=0\n";
-    s += "[Object.1]\n";
-    s += "effect.name=標準描画\n";
-    // X=x1,x2,...
-    s += "X=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cx);
-        s += buf;
-        if (i < vi_end) s += ",";
-    }
-    s += ",直線移動,0\n";
-
-    // Y=y1,y2,...
-    s += "Y=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cy);
-        s += buf;
-        if (i < vi_end) s += ",";
-    }
-
-    s += ",直線移動,0\n";
-    s += "Z=0.00\n";
-    s += "Group=1\n";
-    s += "中心X=0.00\n";
-    s += "中心Y=0.00\n";
-    s += "中心Z=0.00\n";
-    s += "X軸回転=0.00\n";
-    s += "Y軸回転=0.00\n";
-    s += "Z軸回転=0.00\n";
-    s += "Group2=1\n";
-    s += "拡大率=100.000\n";
-    s += "縦横比=0.000\n";
-    s += "透明度=0.00\n";
-    s += "合成モード=通常\n";
-    s += "[Object.2]\n";
-    s += "effect.name=リサイズ\n";
+// リサイズの項目を追記
+static void append_resize(std::string& s, const std::vector<FRMFIX>& fixedFrm, int vi_start, int vi_end, bool ignoreAspectRatio, bool pixelSize) {
     if (ignoreAspectRatio) {
         // 拡大率=s1,s2,...,直線移動,0
         s += "拡大率=";
@@ -93,82 +43,183 @@ std::string InsertObject::make_alias(const std::vector<FRMFIX>& fixedFrm, int vi
         }
         s += ",直線移動,0\n";
         s += "補間なし=0\n";
-        s += "ピクセル数でサイズ指定=0\n";
+        s += pixelSize ? "ピクセル数でサイズ指定=1\n" : "ピクセル数でサイズ指定=0\n";
     }
-    return s;
 }
 
-std::string InsertObject::make_alias_as_sub(const std::vector<FRMFIX>& fixedFrm, int vi_start, int vi_end, bool ignoreAspectRatio) {
-    std::string s;
-
-    s += "[Object]\n";
-    s += "frame=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        s += std::to_string(fixedFrm[i].frame);
-        if (i < vi_end) s += ",";
-    }
-    s += "\n";
-    s += "[Object.0]\n";
-    s += "effect.name=部分フィルタ\n";
-    // X=x1,x2,...
-    s += "X=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cx);
-        s += buf;
-        if (i < vi_end) s += ",";
-    }
-    s += ",直線移動,0\n";
-
-    // Y=y1,y2,...
-    s += "Y=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cy);
-        s += buf;
-        if (i < vi_end) s += ",";
-    }
-
-    s += ",直線移動,0\n";
-    s += "Group=1\n";
-    s += "回転=0.00\n";
-    // サイズ=s1,s2,...,直線移動,0
-    s += "サイズ=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.3f", fixedFrm[i].scale);
-        s += buf;
-        if (i < vi_end) s += ",";
-    }
-    s += ",直線移動,0\n";
-    s += "縦横比=";
-    for (int i = vi_start; i <= vi_end; i++) {
-        double rAsp = 0.0;
-        if (!ignoreAspectRatio) {
-            if (fixedFrm[i].width > fixedFrm[i].height) {
-                rAsp = -100.0 * (1.0 - ((double)fixedFrm[i].height / (double)fixedFrm[i].width));
-            } else if (fixedFrm[i].width < fixedFrm[i].height) {
-                rAsp = 100.0 * (1.0 - ((double)fixedFrm[i].width / (double)fixedFrm[i].height));
+std::string InsertObject::make_alias(InsertType type, const std::vector<FRMFIX>& fixedFrm, int vi_start, int vi_end, bool ignoreAspectRatio) {
+    switch (type) {
+        case InsertType::GRAPHIC: {
+            std::string s;
+            s += "[Object]\n";
+            s += "frame=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                s += std::to_string(fixedFrm[i].frame);
+                if (i < vi_end) s += ",";
             }
-        }
-        // 小数第2位までにフォーマット(四捨五入込み)
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.2f", rAsp);
-        s += buf;
-        if (i < vi_end) s += ",";
-    }
-    s += ",直線移動,0\n";
-    s += "ぼかし=0\n";
-    s += "マスクの種類=四角形\n";
-    s += "シーンの長さを合わせる=0\n";
-    s += "マスクの反転=0\n";
-    s += "[Object.1]\n";
-    s += "effect.name=単色化\n";
-    s += "強さ=100.0\n";
-    s += "色=ff0000\n";
-    s += "輝度を保持する=1\n";
+            s += "\n";
+            s += "[Object.0]\n";
+            s += "effect.name=図形\n";
+            s += "図形の種類=四角形\n";
+            s += "サイズ=100\n";
+            s += "縦横比=0.00\n";
+            s += "ライン幅=4\n";
+            s += "色=00ff00\n";
+            s += "角を丸くする=0\n";
+            s += "[Object.1]\n";
+            s += "effect.name=標準描画\n";
+            // X=x1,x2,...
+            s += "X=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cx);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+            s += ",直線移動,0\n";
 
-    return s;
+            // Y=y1,y2,...
+            s += "Y=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cy);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+
+            s += ",直線移動,0\n";
+            s += "Z=0.00\n";
+            s += "Group=1\n";
+            s += "中心X=0.00\n";
+            s += "中心Y=0.00\n";
+            s += "中心Z=0.00\n";
+            s += "X軸回転=0.00\n";
+            s += "Y軸回転=0.00\n";
+            s += "Z軸回転=0.00\n";
+            s += "Group2=1\n";
+            s += "拡大率=100.000\n";
+            s += "縦横比=0.000\n";
+            s += "透明度=0.00\n";
+            s += "合成モード=通常\n";
+            s += "[Object.2]\n";
+            s += "effect.name=リサイズ\n";
+            append_resize(s, fixedFrm, vi_start, vi_end, ignoreAspectRatio, false);
+            return s;
+        }
+        case InsertType::SUB_FILTER: {
+            std::string s;
+
+            s += "[Object]\n";
+            s += "frame=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                s += std::to_string(fixedFrm[i].frame);
+                if (i < vi_end) s += ",";
+            }
+            s += "\n";
+            s += "[Object.0]\n";
+            s += "effect.name=部分フィルタ\n";
+            // X=x1,x2,...
+            s += "X=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cx);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+            s += ",直線移動,0\n";
+
+            // Y=y1,y2,...
+            s += "Y=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cy);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+
+            s += ",直線移動,0\n";
+            s += "Group=1\n";
+            s += "回転=0.00\n";
+            // サイズ=s1,s2,...,直線移動,0
+            s += "サイズ=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.3f", fixedFrm[i].scale);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+            s += ",直線移動,0\n";
+            s += "縦横比=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                double rAsp = 0.0;
+                if (!ignoreAspectRatio) {
+                    if (fixedFrm[i].width > fixedFrm[i].height) {
+                        rAsp = -100.0 * (1.0 - ((double)fixedFrm[i].height / (double)fixedFrm[i].width));
+                    } else if (fixedFrm[i].width < fixedFrm[i].height) {
+                        rAsp = 100.0 * (1.0 - ((double)fixedFrm[i].width / (double)fixedFrm[i].height));
+                    }
+                }
+                // 小数第2位までにフォーマット(四捨五入込み)
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.2f", rAsp);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+            s += ",直線移動,0\n";
+            s += "ぼかし=0\n";
+            s += "マスクの種類=四角形\n";
+            s += "シーンの長さを合わせる=0\n";
+            s += "マスクの反転=0\n";
+            s += "[Object.1]\n";
+            s += "effect.name=単色化\n";
+            s += "強さ=100.0\n";
+            s += "色=ff0000\n";
+            s += "輝度を保持する=1\n";
+
+            return s;
+        }
+        case InsertType::FILTER_EFFECT: {
+            std::string s;
+
+            s += "[Object]\n";
+            s += "frame=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                s += std::to_string(fixedFrm[i].frame);
+                if (i < vi_end) s += ",";
+            }
+            s += "\n";
+            s += "[Object.0]\n";
+            s += "effect.name=座標\n";
+            // X=x1,x2,...
+            s += "X=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cx);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+            s += ",直線移動,0\n";
+
+            // Y=y1,y2,...
+            s += "Y=";
+            for (int i = vi_start; i <= vi_end; i++) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%.2f", fixedFrm[i].cy);
+                s += buf;
+                if (i < vi_end) s += ",";
+            }
+
+            s += ",直線移動,0\n";
+            s += "Z=0.00\n";
+            s += "Group=1\n";
+            s += "[Object.1]\n";
+            s += "effect.name=リサイズ\n";
+            append_resize(s, fixedFrm, vi_start, vi_end, ignoreAspectRatio, true);
+            return s;
+        }
+        default:
+            return ""; // 未実装
+    }
 }
 
 bool InsertObject::Insert(
@@ -178,7 +229,7 @@ bool InsertObject::Insert(
     EDIT_HANDLE* edit,
     bool ignoreAspectRatio,
     bool invertPosition,
-    bool asSubFilter,
+    InsertType type,
     bool smoothEnable,
     int  smoothWindow,
     int  smoothPolyorder)
@@ -203,12 +254,12 @@ bool InsertObject::Insert(
         int  rangeStart;
         bool ignoreAspectRatio;
         bool invertPosition;
-        bool asSubFilter;
+        InsertType type;
         bool smoothEnable;
         int  smoothWindow;
         int  smoothPolyorder;
         bool ok;
-    } p { &rect_list, &err_list, &inter_list, &fixedFrm, &groups, rangeStart, ignoreAspectRatio, invertPosition, asSubFilter, smoothEnable, smoothWindow, smoothPolyorder, false };
+    } p { &rect_list, &err_list, &inter_list, &fixedFrm, &groups, rangeStart, ignoreAspectRatio, invertPosition, type, smoothEnable, smoothWindow, smoothPolyorder, false };
 
     edit->call_edit_section_param(&p, [](void* v, EDIT_SECTION* edit) {
         auto* p = static_cast<Param*>(v);
@@ -220,9 +271,7 @@ bool InsertObject::Insert(
 
         int layer = edit->info->layer;
         for (const auto& g : *p->groups) {
-            std::string alias = p->asSubFilter
-                ? make_alias_as_sub(*p->fixedFrm, g.vi_start, g.vi_end, p->ignoreAspectRatio)
-                : make_alias(*p->fixedFrm, g.vi_start, g.vi_end, p->ignoreAspectRatio);
+            std::string alias = make_alias(p->type, *p->fixedFrm, g.vi_start, g.vi_end, p->ignoreAspectRatio);
                 bool inserted = false;
                 for (int i = 0; i < static_cast<int>(edit->info->layer_max); i++) {
                     OBJECT_HANDLE handle = edit->create_object_from_alias(
@@ -255,7 +304,7 @@ bool InsertObject::ExportToFile(
     const std::wstring& filepath,
     bool ignoreAspectRatio,
     bool invertPosition,
-    bool asSubFilter,
+    InsertType type,
     bool smoothEnable,
     int  smoothWindow,
     int  smoothPolyorder)
@@ -280,13 +329,13 @@ bool InsertObject::ExportToFile(
         int  rangeStart;
         bool ignoreAspectRatio;
         bool invertPosition;
-        bool asSubFilter;
+        InsertType type;
         bool smoothEnable;
         int  smoothWindow;
         int  smoothPolyorder;
         std::string text;
         bool ok;
-    } p { &rect_list, &err_list, &inter_list, &fixedFrm, &groups, rangeStart, ignoreAspectRatio, invertPosition, asSubFilter, smoothEnable, smoothWindow, smoothPolyorder, "", false };
+    } p { &rect_list, &err_list, &inter_list, &fixedFrm, &groups, rangeStart, ignoreAspectRatio, invertPosition, type, smoothEnable, smoothWindow, smoothPolyorder, "", false };
 
     edit->call_edit_section_param(&p, [](void* v, EDIT_SECTION* edit) {
         auto* p = static_cast<Param*>(v);
@@ -297,9 +346,7 @@ bool InsertObject::ExportToFile(
         groupObject(*p->fixedFrm, *p->groups, p->rangeStart);
 
         for (const auto& g : *p->groups) {
-            p->text += p->asSubFilter
-                ? make_alias_as_sub(*p->fixedFrm, g.vi_start, g.vi_end, p->ignoreAspectRatio)
-                : make_alias(*p->fixedFrm, g.vi_start, g.vi_end, p->ignoreAspectRatio);
+            p->text += make_alias(p->type, *p->fixedFrm, g.vi_start, g.vi_end, p->ignoreAspectRatio);
         }
         p->ok = true;
     });

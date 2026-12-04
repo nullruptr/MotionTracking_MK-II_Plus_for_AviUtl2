@@ -173,7 +173,7 @@ static bool ValidateSmoothSettings(HWND hwnd, bool enable, int window, int polyo
 // 出力タイプを取得し、未実装なら false
 static bool GetInsertType(HWND hwnd, InsertType& type) {
     type = static_cast<InsertType>(SendMessage(GetDlgItem(hwnd, (int)IDC_Button::InsertTypeCombo), CB_GETCURSEL, 0, 0));
-    if (type == InsertType::Graphic || type == InsertType::SubFilter) return true;
+    if (type == InsertType::GRAPHIC || type == InsertType::SUB_FILTER || type == InsertType::FILTER_EFFECT) return true;
     MessageBoxW(hwnd,
         config->translate(config, L"This type is not implemented yet."),
         L"Operation Error", MB_OK | MB_ICONWARNING);
@@ -301,7 +301,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                         filepath,
                         ignoreAspectRatio,
                         invertPosition,
-                        type == InsertType::SubFilter,
+                        type,
                         smoothEnable,
                         smoothWindow,
                         smoothPolyorder
@@ -539,7 +539,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                         self->m_edit_handle,
                         ignoreAspectRatio,
                         invertPosition,
-                        type == InsertType::SubFilter,
+                        type,
                         smoothEnable,
                         smoothWindow,
                         smoothPolyorder

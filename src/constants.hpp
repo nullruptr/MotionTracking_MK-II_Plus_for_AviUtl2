@@ -14,7 +14,7 @@ inline constexpr const wchar_t* track_method[] = { L"MIL", L"KCF", L"CSRT", L"Da
 inline constexpr int METHOD_N = sizeof(track_method) / sizeof(track_method[0]);
 
 // 出力タイプ
-enum class InsertType : int { Graphic, SubFilter, FilterEffect, UpdateSelected, CreateFromSelected };
+enum class InsertType : int { GRAPHIC, SUB_FILTER, FILTER_EFFECT, UPDATE_SO, CREATE_NEW_SO };
 inline constexpr const wchar_t* insert_type[] = { L"Graphic", L"Sub-Filter", L"Filter effect", L"Update Selected Object", L"Create New from Selected Object" };
 inline constexpr int INSERT_TYPE_N = sizeof(insert_type) / sizeof(insert_type[0]);
 
