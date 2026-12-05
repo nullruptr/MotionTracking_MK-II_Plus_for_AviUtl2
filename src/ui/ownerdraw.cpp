@@ -21,7 +21,21 @@ LRESULT OnDrawItem(LPARAM lparam, const SystemColors& colors) {
         bool isCheckbox = (id == (int)IDC_Button::InvertPosition || id == (int)IDC_Button::IgnoreAspectRatio ||
                            id == (int)IDC_Button::SmoothEnable);
 
-        if (isCheckbox) {
+        bool isHeader = id >= (int)IDC_Button::HeaderAnalyze && id <= (int)IDC_Button::HeaderSmooth;
+
+        if (isHeader) {
+            // 見出しは枠なしの左寄せ
+            HBRUSH brush = CreateSolidBrush(AviUtl2ColorToColorRef(
+                (dis->itemState & ODS_SELECTED) ? colors.buttonBodyPress : colors.background));
+            FillRect(dis->hDC, &dis->rcItem, brush);
+            DeleteObject(brush);
+
+            SetTextColor(dis->hDC, AviUtl2ColorToColorRef(colors.text));
+            SetBkMode(dis->hDC, TRANSPARENT);
+            WCHAR text[256];
+            GetWindowText(dis->hwndItem, text, sizeof(text) / sizeof(text[0]));
+            DrawText(dis->hDC, text, -1, &dis->rcItem, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        } else if (isCheckbox) {
             HBRUSH hbrBackground = CreateSolidBrush(AviUtl2ColorToColorRef(colors.background));
             FillRect(dis->hDC, &dis->rcItem, hbrBackground);
 

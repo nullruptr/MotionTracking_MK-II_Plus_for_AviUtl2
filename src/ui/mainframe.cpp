@@ -273,8 +273,19 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     if (!self) return DefWindowProc(hwnd, message, wparam, lparam);
 
     switch (message) {
+        case WM_SIZE:
+            self->Relayout();
+            return 0;
+        case WM_MOUSEWHEEL:
+            self->ScrollTo(self->m_scroll - GET_WHEEL_DELTA_WPARAM(wparam) * self->m_rowStep * 2 / WHEEL_DELTA);
+            return 0;
         case WM_HSCROLL:
         case WM_VSCROLL: {
+            // lparam がなければ画面のスクロールバー
+            if (message == WM_VSCROLL && !lparam) {
+                self->OnScrollBar(LOWORD(wparam));
+                return 0;
+            }
             if ((HWND)lparam == GetDlgItem(hwnd, (int)IDC_Button::HueTrackbar)) {
                 self->m_hueValue = static_cast<int>(SendMessage((HWND)lparam, TBM_GETPOS, 0, 0));
                 wchar_t buffer[16];
@@ -440,6 +451,13 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
             }
             // ウィンドウコントロールからのコマンド
             switch (static_cast<IDC_Button>(LOWORD(wparam))) {
+                case IDC_Button::HeaderAnalyze:
+                case IDC_Button::HeaderLegacy:
+                case IDC_Button::HeaderInsert:
+                case IDC_Button::HeaderSmooth:
+                    self->ToggleSection(static_cast<IDC_Button>(LOWORD(wparam)));
+                    SetFocus(nullptr);
+                    return 0;
                 case IDC_Button::InvertPosition:
                 case IDC_Button::IgnoreAspectRatio:
                 case IDC_Button::SmoothEnable: {

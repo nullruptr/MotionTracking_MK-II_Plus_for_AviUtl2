@@ -7,6 +7,7 @@
 #include <commctrl.h>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 #include "aviutl2_sdk/plugin2.h"
 #include "aviutl2_sdk/logger2.h"
 #include "aviutl2_sdk/config2.h"
@@ -41,7 +42,21 @@ enum class IDC_Button : int {
     RangeCombo,
     RangeSet,
     RangeFrames,
-    RangeClear
+    RangeClear,
+    HeaderAnalyze,
+    HeaderLegacy,
+    HeaderInsert,
+    HeaderSmooth
+};
+
+// 開閉できる区画
+enum class Section { None, Analyze, Legacy, Insert, Smooth };
+
+// 画面の1行分
+struct LayoutRow {
+    Section           section;
+    std::vector<HWND> items;
+    bool              header = false;
 };
 
 // SGフィルタの強さ
@@ -72,6 +87,11 @@ private:
     static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 
     void CreateControls();
+    void Relayout();
+    void ScrollTo(int pos);
+    void OnScrollBar(int code);
+    void ToggleSection(IDC_Button header);
+    bool IsShown(Section section) const;
 
     void OnSelectObject();
     void OnAnalyze();
@@ -98,4 +118,13 @@ private:
     SystemColors m_colors;
 
     // 状態管理
+    std::vector<LayoutRow> m_rows;
+    int  m_layoutTop   = 0;
+    int  m_rowStep     = 0;
+    int  m_headerGap   = 0;
+    int  m_scroll      = 0;
+    bool m_openAnalyze = true;
+    bool m_openLegacy  = false;
+    bool m_openInsert  = true;
+    bool m_openSmooth  = false;
 };

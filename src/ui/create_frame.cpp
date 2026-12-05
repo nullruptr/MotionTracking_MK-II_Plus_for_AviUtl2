@@ -4,6 +4,8 @@
 #include "utils.hpp"
 #include <winuser.h>
 #include <cmath>
+#include <algorithm>
+#include <string>
 
 extern LOG_HANDLE*    logger;
 extern CONFIG_HANDLE* config;
@@ -85,21 +87,11 @@ void MainFrame::CreateControls() {
         m_hwnd, (HMENU)IDC_Toolbar::Info, m_hInst, nullptr);
     SendMessage(button_info, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(30);
-
-    int x_off = 0;
-    auto X = [&](int dip) { return x_off + DIP(dip); };
-    // 列を右へ移動し、y を指定位置に戻す
-    auto ShiftColumn = [&](int dx_dip, int y) { x_off += DIP(dx_dip); y_pos = y; };
-    auto AddHeader = [&](const wchar_t* text) {
-        HWND h = CreateWindowEx(0, WC_STATIC, text, WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-            X(10), y_pos, DIP(300), item_height, m_hwnd, (HMENU)-1, m_hInst, nullptr);
-        SendMessage(h, WM_SETFONT, (WPARAM)hfont, TRUE);
-        y_pos += item_height + DIP(5);
-    };
-
-    const int y_settings = y_pos;
-    AddHeader(config->translate(config, L"▼ Analyze Settings"));
+    // 以降の縦位置は Relayout で決定
+    m_layoutTop = y_pos;
+    m_rowStep   = item_height + DIP(5);
+    m_headerGap = DIP(5);
+    y_pos = 0;
 
     // Range
     HWND label_range = CreateWindowEx(
@@ -130,8 +122,6 @@ void MainFrame::CreateControls() {
     }
     SendMessage(combo_range, CB_SETCURSEL, 1, 0); // Default to Selected Range
 
-    y_pos += item_height + DIP(5);
-
     HWND button_range_set = CreateWindowEx(
         0,
         WC_BUTTON,
@@ -143,8 +133,6 @@ void MainFrame::CreateControls() {
         m_hInst,
         nullptr);
     SendMessage(button_range_set, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(5);
 
     HWND label_range_frames = CreateWindowEx(
         0,
@@ -158,8 +146,6 @@ void MainFrame::CreateControls() {
         nullptr);
     SendMessage(label_range_frames, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(5);
-
     HWND button_range_clear = CreateWindowEx(
         0,
         WC_BUTTON,
@@ -171,8 +157,6 @@ void MainFrame::CreateControls() {
         m_hInst,
         nullptr);
     SendMessage(button_range_clear, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(15);
 
     // Tracking Method ラベルを作成
     HWND label_track = CreateWindowEx(
@@ -203,8 +187,6 @@ void MainFrame::CreateControls() {
         SendMessage(combo_track, CB_ADDSTRING, 0, (LPARAM)track_method[i]);
     }
     SendMessage(combo_track, CB_SETCURSEL, 2, 0); // Default to CSRT
-
-    y_pos += item_height + DIP(5);
 
     // Hueラベルを作成
     HWND label_hue = CreateWindowEx(
@@ -248,8 +230,6 @@ void MainFrame::CreateControls() {
         m_hInst,
         nullptr);
     SendMessage(hue_value_display, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(5);
 
     // Wnd Scaleラベルを作成
     HWND label_scale = CreateWindowEx(
@@ -295,8 +275,6 @@ void MainFrame::CreateControls() {
         nullptr);
     SendMessage(hue_value_scale, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(5);
-
     // Pretrack ボタンを作成
     HWND button_pre_track= CreateWindowEx(
         0,
@@ -309,8 +287,6 @@ void MainFrame::CreateControls() {
         m_hInst,
         nullptr);
     SendMessage(button_pre_track, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(5);
 
     // Select Object ボタンを作成
     HWND button0 = CreateWindowEx(
@@ -325,8 +301,6 @@ void MainFrame::CreateControls() {
         nullptr);
     SendMessage(button0, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(5);
-
     // Analyze ボタンを作成
     HWND button1 = CreateWindowEx(
         0,
@@ -339,8 +313,6 @@ void MainFrame::CreateControls() {
         m_hInst,
         nullptr);
     SendMessage(button1, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(5);
 
     // Edit Result ボタンを作成
     HWND button_edit_result = CreateWindowEx(
@@ -355,8 +327,6 @@ void MainFrame::CreateControls() {
         nullptr);
     SendMessage(button_edit_result, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(5);
-
     // View Result ボタンを作成
     HWND button_view_result = CreateWindowEx(
         0,
@@ -369,8 +339,6 @@ void MainFrame::CreateControls() {
         m_hInst,
         nullptr);
     SendMessage(button_view_result, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(5);
 
     // Clear Result ボタンを作成
     HWND button2 = CreateWindowEx(
@@ -385,18 +353,13 @@ void MainFrame::CreateControls() {
         nullptr);
     SendMessage(button2, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(5);
-
-    ShiftColumn(320, y_settings);
-    AddHeader(config->translate(config, L"▼ Insert Settings"));
-
     // Type ラベルを作成
     HWND label_type = CreateWindowEx(
         0,
         WC_STATIC,
         config->translate(config, L"Type"),
         WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-        X(10), y_pos, DIP(80), item_height,
+        DIP(10), y_pos, DIP(80), item_height,
         m_hwnd,
         (HMENU)-1,
         m_hInst,
@@ -409,7 +372,7 @@ void MainFrame::CreateControls() {
         WC_COMBOBOX,
         nullptr,
         WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
-        X(95), y_pos, DIP(300), DIP(200),
+        DIP(95), y_pos, DIP(300), DIP(200),
         m_hwnd,
         (HMENU)IDC_Button::InsertTypeCombo,
         m_hInst,
@@ -420,22 +383,18 @@ void MainFrame::CreateControls() {
     }
     SendMessage(combo_type, CB_SETCURSEL, 0, 0); // 既定は Graphic
 
-    y_pos += item_height + DIP(5);
-
     // Invert Position チェックボックスを作成
     HWND check_invert = CreateWindowEx(
         0,
         WC_BUTTON,
         config->translate(config, L"Invert Position"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        X(10), y_pos, DIP(300), item_height,
+        DIP(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::InvertPosition,
         m_hInst,
         nullptr);
     SendMessage(check_invert, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(5);
 
     // Ignore Aspect Ratio チェックボックスを作成
     HWND check_ignore_aspect = CreateWindowEx(
@@ -443,7 +402,7 @@ void MainFrame::CreateControls() {
         WC_BUTTON,
         config->translate(config, L"Ignore Aspect Ratio"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        X(10), y_pos, DIP(300), item_height,
+        DIP(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::IgnoreAspectRatio,
         m_hInst,
@@ -451,15 +410,13 @@ void MainFrame::CreateControls() {
     SetWindowLongPtr(check_ignore_aspect, GWLP_USERDATA, 1);
     SendMessage(check_ignore_aspect, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(5);
-
     // Smooth チェックボックスを作成
     HWND check_smooth = CreateWindowEx(
         0,
         WC_BUTTON,
         config->translate(config, L"Smooth (Savitzky–Golay filter)"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        X(10), y_pos, DIP(300), item_height,
+        DIP(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::SmoothEnable,
         m_hInst,
@@ -467,15 +424,13 @@ void MainFrame::CreateControls() {
     SetWindowLongPtr(check_smooth, GWLP_USERDATA, 0);
     SendMessage(check_smooth, WM_SETFONT, (WPARAM)hfont, TRUE);
 
-    y_pos += item_height + DIP(5);
-
     // Strength ラベルを作成
     HWND label_strength = CreateWindowEx(
         0,
         WC_STATIC,
         config->translate(config, L"Strength"),
         WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-        X(10), y_pos, DIP(100), item_height,
+        DIP(10), y_pos, DIP(100), item_height,
         m_hwnd,
         (HMENU)-1,
         m_hInst,
@@ -488,7 +443,7 @@ void MainFrame::CreateControls() {
         WC_COMBOBOX,
         nullptr,
         WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
-        X(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
+        DIP(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
         m_hwnd,
         (HMENU)IDC_Button::SgStrengthCombo,
         m_hInst,
@@ -500,15 +455,13 @@ void MainFrame::CreateControls() {
     constexpr int default_strength_index = 1; // Default to 中
     SendMessage(combo_strength, CB_SETCURSEL, default_strength_index, 0);
 
-    y_pos += item_height + DIP(5);
-
     // Window ラベルを作成
     HWND label_window = CreateWindowEx(
         0,
         WC_STATIC,
         config->translate(config, L"Window"),
         WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-        X(10), y_pos, DIP(100), item_height,
+        DIP(10), y_pos, DIP(100), item_height,
         m_hwnd,
         (HMENU)-1,
         m_hInst,
@@ -521,7 +474,7 @@ void MainFrame::CreateControls() {
         WC_COMBOBOX,
         nullptr,
         WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
-        X(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
+        DIP(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
         m_hwnd,
         (HMENU)IDC_Button::SgWindowCombo,
         m_hInst,
@@ -533,15 +486,13 @@ void MainFrame::CreateControls() {
     SendMessage(combo_window, CB_SETCURSEL, sg_strength_presets[default_strength_index].windowIndex, 0);
     EnableWindow(combo_window, default_strength_index == SG_STRENGTH_DETAIL_INDEX); // 詳細以外は自動設定なので無効化
 
-    y_pos += item_height + DIP(5);
-
     // Order ラベルを作成
     HWND label_polyorder = CreateWindowEx(
         0,
         WC_STATIC,
         config->translate(config, L"Polyorder"),
         WS_VISIBLE | WS_CHILD | SS_LEFTNOWORDWRAP,
-        X(10), y_pos, DIP(100), item_height,
+        DIP(10), y_pos, DIP(100), item_height,
         m_hwnd,
         (HMENU)-1,
         m_hInst,
@@ -554,7 +505,7 @@ void MainFrame::CreateControls() {
         WC_COMBOBOX,
         nullptr,
         WS_VISIBLE | WS_CHILD | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
-        X(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
+        DIP(95), y_pos, DIP(180), DIP(200), // ドロップダウンが開くように高さを大きめに確保
         m_hwnd,
         (HMENU)IDC_Button::SgOrderCombo,
         m_hInst,
@@ -566,22 +517,18 @@ void MainFrame::CreateControls() {
     SendMessage(combo_polyorder, CB_SETCURSEL, sg_strength_presets[default_strength_index].orderIndex, 0);
     EnableWindow(combo_polyorder, default_strength_index == SG_STRENGTH_DETAIL_INDEX); // 詳細以外は自動設定なので無効化
 
-    y_pos += item_height + DIP(5);
-
     // Numeric Data ボタンを作成
     HWND button_numeric_data = CreateWindowEx(
         0,
         WC_BUTTON,
         config->translate(config, L"Numeric Data"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        X(10), y_pos, DIP(300), item_height,
+        DIP(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::NumericData,
         m_hInst,
         nullptr);
     SendMessage(button_numeric_data, WM_SETFONT, (WPARAM)hfont, TRUE);
-
-    y_pos += item_height + DIP(5);
 
     // Insert Object ボタンを作成
     HWND button_save = CreateWindowEx(
@@ -589,12 +536,141 @@ void MainFrame::CreateControls() {
         WC_BUTTON,
         config->translate(config, L"Insert Object"),
         WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
-        X(10), y_pos, DIP(300), item_height,
+        DIP(10), y_pos, DIP(300), item_height,
         m_hwnd,
         (HMENU)IDC_Button::InsertObject,
         m_hInst,
         nullptr);
     SendMessage(button_save, WM_SETFONT, (WPARAM)hfont, TRUE);
+    // 開閉できる見出しを作成
+    auto AddHeader = [&](IDC_Button id, int indent) {
+        HWND h = CreateWindowEx(0, WC_BUTTON, L"", WS_VISIBLE | WS_CHILD | BS_OWNERDRAW,
+            DIP(10 + indent), y_pos, DIP(300 - indent), item_height, m_hwnd, (HMENU)id, m_hInst, nullptr);
+        SendMessage(h, WM_SETFONT, (WPARAM)hfont, TRUE);
+        return h;
+    };
+    HWND header_analyze = AddHeader(IDC_Button::HeaderAnalyze, 0);
+    HWND header_legacy  = AddHeader(IDC_Button::HeaderLegacy, 10);
+    HWND header_insert  = AddHeader(IDC_Button::HeaderInsert, 0);
+    HWND header_smooth  = AddHeader(IDC_Button::HeaderSmooth, 10);
 
-    y_pos += item_height + DIP(5);
+    // 上から表示する順に登録
+    m_rows = {
+        { Section::None,    { button_file, button_info } },
+        { Section::None,    { label_scale, trackbar_scale, hue_value_scale }, true },
+        { Section::None,    { header_analyze }, true },
+        { Section::Analyze, { label_range, combo_range } },
+        { Section::Analyze, { button_range_set } },
+        { Section::Analyze, { label_range_frames } },
+        { Section::Analyze, { button_range_clear } },
+        { Section::Analyze, { button_edit_result } },
+        { Section::Analyze, { button2 } },
+        { Section::Analyze, { header_legacy }, true },
+        { Section::Legacy,  { label_track, combo_track } },
+        { Section::Legacy,  { label_hue, trackbar_hue, hue_value_display } },
+        { Section::Legacy,  { button_pre_track } },
+        { Section::Legacy,  { button0 } },
+        { Section::Legacy,  { button1 } },
+        { Section::Legacy,  { button_view_result } },
+        { Section::None,    { header_insert }, true },
+        { Section::Insert,  { label_type, combo_type } },
+        { Section::Insert,  { check_invert } },
+        { Section::Insert,  { check_ignore_aspect } },
+        { Section::Insert,  { check_smooth } },
+        { Section::Insert,  { header_smooth }, true },
+        { Section::Smooth,  { label_strength, combo_strength } },
+        { Section::Smooth,  { label_window, combo_window } },
+        { Section::Smooth,  { label_polyorder, combo_polyorder } },
+        { Section::Insert,  { button_numeric_data } },
+        { Section::Insert,  { button_save } },
+    };
+    Relayout();
+}
+
+// 親を含めて区画が開いているか
+bool MainFrame::IsShown(Section section) const {
+    switch (section) {
+        case Section::Analyze: return m_openAnalyze;
+        case Section::Legacy:  return m_openAnalyze && m_openLegacy;
+        case Section::Insert:  return m_openInsert;
+        case Section::Smooth:  return m_openInsert && m_openSmooth;
+        default:               return true;
+    }
+}
+
+// 見出しの区画を開閉
+void MainFrame::ToggleSection(IDC_Button header) {
+    bool& open = header == IDC_Button::HeaderAnalyze ? m_openAnalyze
+               : header == IDC_Button::HeaderLegacy  ? m_openLegacy
+               : header == IDC_Button::HeaderInsert  ? m_openInsert
+               : m_openSmooth;
+    open = !open;
+    Relayout();
+}
+
+// 開いている区画だけを上から詰めて配置
+void MainFrame::Relayout() {
+    auto SetHeader = [this](IDC_Button id, const wchar_t* name, bool open) {
+        std::wstring text = std::wstring(open ? L"▼ " : L"▶ ") + config->translate(config, name);
+        SetWindowTextW(GetDlgItem(m_hwnd, (int)id), text.c_str());
+    };
+    SetHeader(IDC_Button::HeaderAnalyze, L"Analyze Settings", m_openAnalyze);
+    SetHeader(IDC_Button::HeaderLegacy,  L"Legacy Flow",      m_openLegacy);
+    SetHeader(IDC_Button::HeaderInsert,  L"Insert Settings",  m_openInsert);
+    SetHeader(IDC_Button::HeaderSmooth,  L"Smooth Settings",  m_openSmooth);
+
+    if (m_rows.empty()) return;
+
+    // 全体の高さからスクロール範囲を更新
+    int height = m_layoutTop * 2;
+    for (const LayoutRow& row : m_rows) {
+        if (IsShown(row.section)) height += m_rowStep + (row.header ? m_headerGap : 0);
+    }
+    RECT client;
+    GetClientRect(m_hwnd, &client);
+    m_scroll = std::clamp(m_scroll, 0, std::max(0, height - static_cast<int>(client.bottom)));
+    SCROLLINFO si = { sizeof(si), SIF_RANGE | SIF_PAGE | SIF_POS };
+    si.nMax  = height - 1;
+    si.nPage = client.bottom;
+    si.nPos  = m_scroll;
+    SetScrollInfo(m_hwnd, SB_VERT, &si, TRUE);
+
+    int y = m_layoutTop - m_scroll;
+    for (const LayoutRow& row : m_rows) {
+        bool shown = IsShown(row.section);
+        if (shown && row.header) y += m_headerGap;
+        for (HWND item : row.items) {
+            RECT rc;
+            GetWindowRect(item, &rc);
+            MapWindowPoints(nullptr, m_hwnd, reinterpret_cast<POINT*>(&rc), 2);
+            SetWindowPos(item, nullptr, rc.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            ShowWindow(item, shown ? SW_SHOWNA : SW_HIDE);
+        }
+        if (shown) y += m_rowStep;
+    }
+    RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+// 指定位置までスクロール
+void MainFrame::ScrollTo(int pos) {
+    int before = m_scroll;
+    m_scroll = pos;
+    Relayout();
+    if (m_scroll != before) UpdateWindow(m_hwnd);
+}
+
+// スクロールバーの操作
+void MainFrame::OnScrollBar(int code) {
+    SCROLLINFO si = { sizeof(si), SIF_ALL };
+    GetScrollInfo(m_hwnd, SB_VERT, &si);
+    switch (code) {
+        case SB_LINEUP:        ScrollTo(m_scroll - m_rowStep); break;
+        case SB_LINEDOWN:      ScrollTo(m_scroll + m_rowStep); break;
+        case SB_PAGEUP:        ScrollTo(m_scroll - static_cast<int>(si.nPage)); break;
+        case SB_PAGEDOWN:      ScrollTo(m_scroll + static_cast<int>(si.nPage)); break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: ScrollTo(si.nTrackPos); break;
+        case SB_TOP:           ScrollTo(si.nMin); break;
+        case SB_BOTTOM:        ScrollTo(si.nMax); break;
+    }
 }
