@@ -6,7 +6,8 @@
 // 解析結果を一覧表示するウィンドウ。EditResult から開く
 class ResultList {
 public:
-    static ResultList* Create(HWND owner, Tracker* tracker, HINSTANCE hInst);
+    static ResultList* Create(HWND owner, Tracker* tracker, HINSTANCE hInst, const RECT* rect = nullptr);
+    HWND Hwnd() const { return m_hwnd; }
 
     // スライダーが指しているフレーム位置を設定し、該当行を強調表示
     void SetCurrent(int pos);

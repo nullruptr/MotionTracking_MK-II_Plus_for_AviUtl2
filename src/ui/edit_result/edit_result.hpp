@@ -27,6 +27,17 @@ enum class PlayMode {
     Loop,   // loop 順方向は右端から左端へジャンプ。逆方向は左端で順方向に切り替える
 };
 
+// 閉じた時の配置
+struct EditLayout {
+    bool valid        = false;
+    SIZE calc         = {};    // Wnd Scale からの計算サイズ
+    RECT edit         = {};
+    RECT list         = {};
+    RECT pretrack     = {};
+    bool listOpen     = false;
+    bool pretrackOpen = false;
+};
+
 class EditResult {
 public:
     static EditResult* Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, int hueValue, double wndScale, int method);
@@ -43,6 +54,9 @@ private:
     HWND         m_speedX      = nullptr;
     HWND         m_methodLabel = nullptr;
     HWND         m_methodCombo = nullptr; // トラッキング手法
+    HWND         m_listBtn     = nullptr; // Result List の表示
+    HWND         m_pretrackWnd = nullptr; // 開いている Pre-track
+    SIZE         m_calc        = {};      // Wnd Scale からの計算サイズ
     HWND         m_pretrackBtn = nullptr; // Pre-track 設定
     HWND         m_previewChk  = nullptr; // Pre-track の表示切替
     HINSTANCE    m_hInst       = nullptr;
@@ -135,7 +149,11 @@ private:
     void CopyRows(const std::vector<int>& rows);
     void PasteRows(const std::vector<int>& rows);
     void OnSpeedChanged();
+    void OpenList(const RECT* rect = nullptr);
+    void OpenPreTrack(const POINT* pos = nullptr);
+    void SaveLayout();
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static bool s_registered;
+    static EditLayout s_layout;
 };

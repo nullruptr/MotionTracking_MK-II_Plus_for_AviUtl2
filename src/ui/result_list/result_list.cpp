@@ -26,7 +26,7 @@ static LRESULT CALLBACK ListKeyProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
     }
     if (msg == WM_KEYDOWN) {
         bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;
-        // 元に戻す、やり直しは所有者のキー処理へ
+        // 元に戻す操作は所有者へ
         if (ctrl && wp == 'Z') {
             SendMessage(reinterpret_cast<HWND>(owner), msg, wp, lp);
             return 0;
@@ -197,13 +197,9 @@ LRESULT CALLBACK ResultList::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         break;
     }
 
-    // x 無効化
-    case WM_CLOSE:
-        return 0;
-
     case WM_DESTROY:
         // 所有者へ通知 (ポインタを無効化してもらう)
-        PostMessage(self->m_owner, WM_APP_RESULTLIST_CLOSED, 0, 0);
+        SendMessage(self->m_owner, WM_APP_RESULTLIST_CLOSED, 0, 0);
         if (self->m_font) DeleteObject(self->m_font);
         delete self;
         return 0;
@@ -211,7 +207,7 @@ LRESULT CALLBACK ResultList::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
-ResultList* ResultList::Create(HWND owner, Tracker* tracker, HINSTANCE hInst) {
+ResultList* ResultList::Create(HWND owner, Tracker* tracker, HINSTANCE hInst, const RECT* rect) {
     INITCOMMONCONTROLSEX icc = {};
     icc.dwSize = sizeof(icc);
     icc.dwICC  = ICC_LISTVIEW_CLASSES;
@@ -236,18 +232,21 @@ ResultList* ResultList::Create(HWND owner, Tracker* tracker, HINSTANCE hInst) {
     UINT dpi = GetDpiForWindow(owner);
     auto DIP = [dpi](int dip) { return utils::FromDIP(dip, dpi); };
 
-    // 所有者の右隣、同じ高さに配置
+    // 所有者の中央に配置
     RECT orc;
     GetWindowRect(owner, &orc);
 
     // EditResult と一緒に閉じる
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_THICKFRAME;
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU;
     RECT rc = { 0, 0, DIP(80 + 90 * 4 + 24), 0 };
     AdjustWindowRectExForDpi(&rc, style, FALSE, 0, dpi);
 
     HWND hwnd = CreateWindowExW(
         0, CLASS_NAME, L"Result List", style,
-        orc.right, orc.top, rc.right - rc.left, orc.bottom - orc.top,
+        rect ? rect->left : orc.left + (orc.right - orc.left - (rc.right - rc.left)) / 2,
+        rect ? rect->top : orc.top,
+        rect ? rect->right - rect->left : rc.right - rc.left,
+        rect ? rect->bottom - rect->top : orc.bottom - orc.top,
         owner, nullptr, hInst, dlg);
     if (!hwnd) {
         delete dlg;

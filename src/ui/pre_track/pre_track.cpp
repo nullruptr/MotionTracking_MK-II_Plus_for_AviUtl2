@@ -352,7 +352,7 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
-PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale, PreTrackMode mode) {
+PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale, PreTrackMode mode, const POINT* pos) {
     if (!s_registered) {
         WNDCLASSEXW wcex   = {};
         wcex.cbSize        = sizeof(wcex);
@@ -397,7 +397,7 @@ PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_
         CLASS_NAME,
         L"Pre-track",
         style,
-        CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top,
+        pos ? pos->x : CW_USEDEFAULT, pos ? pos->y : CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top,
         parent, nullptr, hInst, dlg);
     if (!hwnd) {
         delete dlg;
@@ -489,16 +489,18 @@ PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_
         return TRUE;
     }, reinterpret_cast<LPARAM>(dlg->m_font));
 
-    // 親ウィンドウの中央に配置
-    RECT pr, wr;
-    GetWindowRect(parent, &pr);
-    GetWindowRect(hwnd, &wr);
-    int w = wr.right - wr.left;
-    int h = wr.bottom - wr.top;
-    SetWindowPos(hwnd, HWND_TOP,
-        pr.left + (pr.right - pr.left - w) / 2,
-        pr.top  + (pr.bottom - pr.top  - h) / 2,
-        0, 0, SWP_NOSIZE);
+    // 位置の指定がなければ親の中央に配置
+    if (!pos) {
+        RECT pr, wr;
+        GetWindowRect(parent, &pr);
+        GetWindowRect(hwnd, &wr);
+        int w = wr.right - wr.left;
+        int h = wr.bottom - wr.top;
+        SetWindowPos(hwnd, HWND_TOP,
+            pr.left + (pr.right - pr.left - w) / 2,
+            pr.top  + (pr.bottom - pr.top  - h) / 2,
+            0, 0, SWP_NOSIZE);
+    }
 
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);

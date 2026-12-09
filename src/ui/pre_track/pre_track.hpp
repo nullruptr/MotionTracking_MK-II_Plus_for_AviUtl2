@@ -14,7 +14,8 @@ enum class PreTrackMode {
 
 class PreTrack {
 public:
-    static PreTrack* Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale, PreTrackMode mode);
+    static PreTrack* Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_HANDLE* edit_handle, double wndScale, PreTrackMode mode, const POINT* pos = nullptr);
+    HWND Hwnd() const { return m_hwnd; }
 
 private:
     explicit PreTrack(PreTrackMode mode) : m_mode(mode) {}
