@@ -26,6 +26,11 @@ static LRESULT CALLBACK ListKeyProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, U
     }
     if (msg == WM_KEYDOWN) {
         bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;
+        // 元に戻す、やり直しは所有者のキー処理へ
+        if (ctrl && wp == 'Z') {
+            SendMessage(reinterpret_cast<HWND>(owner), msg, wp, lp);
+            return 0;
+        }
         RowCommand command{};
         if (wp == VK_DELETE)       command = RowCommand::Delete;
         else if (ctrl && wp == 'X') command = RowCommand::Cut;

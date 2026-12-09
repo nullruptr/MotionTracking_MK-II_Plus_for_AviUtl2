@@ -14,6 +14,12 @@ struct ClipRow {
     bool       found;
 };
 
+// 元に戻す用の結果の記録
+struct Snapshot {
+    std::vector<cv::Rect2d> results;
+    std::vector<bool>       found;
+};
+
 // 再生モード
 enum class PlayMode {
     Once,   // -> 端まで行ったら停止
@@ -73,6 +79,8 @@ private:
     std::vector<cv::Rect2d> m_savedResults; // ドラッグ前の結果
     std::vector<bool>       m_savedFound;   // ドラッグ前の判定
     std::vector<ClipRow>    m_clip;         // コピーした行
+    std::vector<Snapshot>   m_undo;         // 元に戻す履歴
+    std::vector<Snapshot>   m_redo;         // やり直しの履歴
 
     // 画像の表示領域 (x, y, w, h) と、画像座標 -> 画面座標の倍率
     // top: 表示領域のウィンドウ内での上端
@@ -91,6 +99,10 @@ private:
     void OnMouseDown(POINT p);
     void OnMouseMove(POINT p);
     void CancelDrag();
+    void EndDrag();
+    void PushUndo();
+    void Undo();
+    void Redo();
 
     int  TopHeight() const;
     int  TrackbarHeight() const;

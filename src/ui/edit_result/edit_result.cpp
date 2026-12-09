@@ -13,6 +13,7 @@ static constexpr wchar_t CLASS_NAME[] = L"MotionTracker_EditResult";
 static constexpr UINT    TIMER_PLAY   = 1;
 static constexpr UINT    TIMER_TRACK  = 2;
 static constexpr UINT    TIMER_RELOAD = 3;
+static constexpr size_t  UNDO_LIMIT   = 200;
 
 // ボタンの並び
 enum Btn : int {
@@ -175,6 +176,7 @@ bool EditResult::AdvanceTrack(int dir) {
 // dir 方向へ区間の端まで解析
 void EditResult::StartTrack(int dir) {
     if (!PrepareTrack(dir)) return;
+    PushUndo();
     m_trackDir = dir;
     UpdateButtons();
     SetTimer(m_hwnd, TIMER_TRACK, USER_TIMER_MINIMUM, nullptr);
@@ -198,6 +200,7 @@ void EditResult::OnTrackTimer() {
 // 1フレーム分だけ dir 方向へ解析
 void EditResult::TrackStep(int dir) {
     if (!PrepareTrack(dir)) return;
+    PushUndo();
     AdvanceTrack(dir);
     m_tracker->EndTrack();
 }
@@ -296,10 +299,38 @@ void EditResult::OnButton(int index) {
     }
 }
 
+// 変更前の結果を履歴に積む
+void EditResult::PushUndo() {
+    m_undo.push_back({ m_tracker->Results(), m_tracker->Found() });
+    if (m_undo.size() > UNDO_LIMIT) m_undo.erase(m_undo.begin());
+    m_redo.clear();
+}
+
+// 一つ前の状態へ戻す
+void EditResult::Undo() {
+    if (m_undo.empty() || m_playDir != 0 || m_trackDir != 0 || m_drag != Drag::None) return;
+    m_redo.push_back({ m_tracker->Results(), m_tracker->Found() });
+    m_tracker->RestoreResults(std::move(m_undo.back().results), std::move(m_undo.back().found));
+    m_undo.pop_back();
+    if (m_list) m_list->RefreshAll();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+// 元に戻した操作をやり直す
+void EditResult::Redo() {
+    if (m_redo.empty() || m_playDir != 0 || m_trackDir != 0 || m_drag != Drag::None) return;
+    m_undo.push_back({ m_tracker->Results(), m_tracker->Found() });
+    m_tracker->RestoreResults(std::move(m_redo.back().results), std::move(m_redo.back().found));
+    m_redo.pop_back();
+    if (m_list) m_list->RefreshAll();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 // 表示中の四角を移動
 void EditResult::MoveBox(int dx, int dy) {
     if (m_playDir != 0 || m_trackDir != 0 || m_drag != Drag::None || m_frame.empty()) return;
     if (!m_tracker->IsAnalyzed(m_pos)) return;
+    PushUndo();
     cv::Rect2d r = m_tracker->Results()[m_pos];
     if (dx != 0) r.x = std::clamp(r.x + dx, 0.0, std::max(0.0, m_frame.cols - r.width));
     if (dy != 0) r.y = std::clamp(r.y + dy, 0.0, std::max(0.0, m_frame.rows - r.height));
@@ -340,6 +371,7 @@ void EditResult::PasteRows(const std::vector<int>& rows) {
 void EditResult::RunRowCommand(RowCommand command, const std::vector<int>& rows) {
     if (m_trackDir != 0 || m_drag != Drag::None || rows.empty()) return;
     StopPlay();
+    if (command == RowCommand::Cut || command == RowCommand::Delete || command == RowCommand::Paste) PushUndo();
     // 複数選択は先頭を開始点、末尾を終了点
     if (command == RowCommand::SetIn)  SetMarks(rows.front(), m_markOut);
     if (command == RowCommand::SetOut) SetMarks(m_markIn, rows.back());
@@ -361,6 +393,11 @@ bool EditResult::OnKey(WPARAM key) {
     }
     if (key == VK_DELETE) {
         RunRowCommand(RowCommand::Delete, { m_pos });
+        return true;
+    }
+    if (key == 'Z' && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0) {
+        if (GetKeyState(VK_SHIFT) < 0) Redo();
+        else Undo();
         return true;
     }
     if (GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0 && (key == 'X' || key == 'C' || key == 'V')) {
@@ -523,6 +560,7 @@ void EditResult::OnMouseDown(POINT p) {
     // 取り消し用に保存
     m_savedResults = m_tracker->Results();
     m_savedFound   = m_tracker->Found();
+    PushUndo();
     if (h == HIT_INSIDE) {
         m_drag   = Drag::Move;
         m_anchor = ip - r.tl();
@@ -550,9 +588,18 @@ void EditResult::CancelDrag() {
     if (m_drag == Drag::None) return;
     m_drag = Drag::None;
     ReleaseCapture();
+    if (!m_undo.empty()) m_undo.pop_back();
     m_tracker->RestoreResults(m_savedResults, m_savedFound);
     if (m_list) m_list->RefreshAll();
     InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+// ドラッグの終了。変化がなければ履歴を捨てる
+void EditResult::EndDrag() {
+    if (m_drag == Drag::None) return;
+    m_drag = Drag::None;
+    ReleaseCapture();
+    if (!m_undo.empty() && m_tracker->Results() == m_savedResults && m_tracker->Found() == m_savedFound) m_undo.pop_back();
 }
 
 void EditResult::OnMouseMove(POINT p) {
@@ -760,10 +807,7 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         return 0;
 
     case WM_LBUTTONUP:
-        if (self->m_drag != Drag::None) {
-            self->m_drag = Drag::None;
-            ReleaseCapture();
-        }
+        self->EndDrag();
         return 0;
 
     case WM_SETCURSOR:
