@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - '*'
+      - "*"
     branches:
-      - 'master'
+      - "master"
 
 env:
   SOLUTION_NAME: MotionTrackingMKIIPlusforAviUtl2
@@ -30,15 +30,19 @@ jobs:
         run: |
           curl -L https://gitlab.com/libeigen/eigen/-/raw/3.4.1/COPYING.MPL2 -o eigen.txt
 
+      - name: Download cpp_eigen(savgol) LICENSE
+        run: |
+          curl -L https://github.com/Izadori/cpp_eigen/blob/main/LICENSE -o cpp_eigen.txt
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: "3.13"
 
       - name: Install Poetry
         uses: abatilo/actions-poetry@v3
         with:
-          poetry-version: '2.2.1'
+          poetry-version: "2.2.1"
 
       - name: Set up Conan
         run: |
@@ -46,8 +50,7 @@ jobs:
           poetry run conan profile detect --force
 
       - name: Install Make
-        run:
-          choco install make
+        run: choco install make
 
       - name: Set version
         run: |
@@ -85,11 +88,14 @@ jobs:
           # Eigen のライセンス
           Copy-Item eigen.txt pack\Licenses
 
+          # cpp_eigen(savgol) のライセンス
+          Copy-Item cpp_eigen.txt pack\Licenses
+
           # README
           Copy-Item README.ja.md pack
           Copy-Item README.md pack
 
-      - name:  Upload artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           path: pack\*
@@ -123,5 +129,5 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@v3
         with:
-          files: '*.zip'
+          files: "*.zip"
           body_path: ReleaseNotes.txt
