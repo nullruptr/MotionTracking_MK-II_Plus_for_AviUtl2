@@ -32,7 +32,7 @@ jobs:
 
       - name: Download cpp_eigen(savgol) LICENSE
         run: |
-          curl -L https://github.com/Izadori/cpp_eigen/blob/main/LICENSE -o cpp_eigen.txt
+          curl -L https://raw.githubusercontent.com/Izadori/cpp_eigen/main/LICENSE -o cpp_eigen.txt
 
       - name: Set up Python
         uses: actions/setup-python@v5
