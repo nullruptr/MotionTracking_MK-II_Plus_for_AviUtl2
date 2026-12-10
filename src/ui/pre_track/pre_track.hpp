@@ -21,8 +21,6 @@ private:
     explicit PreTrack(PreTrackMode mode) : m_mode(mode) {}
 
     PreTrackMode     m_mode;
-    PreTrackSettings m_original;       // 開いた時点の設定
-    bool             m_accepted = false; // OK で閉じた
     HWND         m_hwnd       = nullptr;
     HWND         m_parent     = nullptr; // 呼び出し元ウィンドウ。GetParent に頼らずここで保持する
     HWND         m_progress   = nullptr;

@@ -322,14 +322,15 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 self->m_closeReq = true;
                 self->m_saveReq  = ok;
             } else {
-                if (ok) { self->Save(); self->m_accepted = true; }
+                if (ok) self->Save();
                 DestroyWindow(hwnd);
             }
         }
         return 0;
 
     case WM_CLOSE:
-        // x = Cancel
+        // Edit Result では x が OK
+        if (self->m_mode == PreTrackMode::EditResult) self->Save();
         if (self->m_previewing) {
             self->m_closeReq = true;
             return 0;
@@ -338,11 +339,6 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
 
     case WM_DESTROY:
-        // OK 以外は元の設定へ戻す
-        if (self->m_mode == PreTrackMode::EditResult && !self->m_accepted) {
-            self->m_tracker->PreTrackParams() = self->m_original;
-            PostMessage(self->m_parent, WM_APP_PRETRACK_CHANGED, 0, 0);
-        }
         // 本体へ通知し、コントロールを有効化する。
         SendMessage(self->m_parent, WM_APP_PRETRACK_CLOSED, 0, 0);
         if (self->m_font) DeleteObject(self->m_font);
@@ -366,7 +362,6 @@ PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_
     }
 
     auto* dlg = new PreTrack(mode);
-    dlg->m_original = tracker->PreTrackParams();
     dlg->m_tracker    = tracker;
     dlg->m_edit_handle = edit_handle;
     dlg->m_wndScale    = wndScale;
@@ -385,7 +380,8 @@ PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_
     constexpr int MARGIN = 12, COL_W = 290, GAP = 16, ROW_H = 30;
     constexpr int CLIENT_W = MARGIN * 2 + COL_W * 2 + GAP;
     constexpr int BTN_W = 75, BTN_H = 23, BTN_GAP = 6;
-    constexpr int CLIENT_H = MARGIN * 2 + ROW_H * 7 + BTN_H;
+    // Edit Result はボタン行なし
+    const int CLIENT_H = MARGIN * 2 + ROW_H * 7 + (mode == PreTrackMode::Main ? BTN_H : 0);
 
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
     DWORD exStyle = WS_EX_APPWINDOW;
@@ -472,16 +468,16 @@ PreTrack* PreTrack::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, EDIT_
                   { L"HSV", L"HSV (AviUtl)", L"Hue only", L"Saturation only", L"Value only" }, s.hsv_mode);
     }
 
-    // 最下部: Preview, OK, Cancel は右寄せ。サイズは標準ボタン
+    // 最下部のボタンは右寄せ
     const int btn_y    = MARGIN + ROW_H * 7;
     const int cancel_x = CLIENT_W - MARGIN - BTN_W;
     const int ok_x     = cancel_x - BTN_GAP - BTN_W;
     const int prev_x   = ok_x - BTN_GAP - BTN_W;
     if (mode == PreTrackMode::Main) {
         child(WC_BUTTON, L"Preview", BS_PUSHBUTTON | WS_TABSTOP, prev_x, btn_y, BTN_W, BTN_H, ID_PREVIEW);
+        child(WC_BUTTON, L"OK", BS_PUSHBUTTON | WS_TABSTOP, ok_x, btn_y, BTN_W, BTN_H, IDOK);
+        child(WC_BUTTON, L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, cancel_x, btn_y, BTN_W, BTN_H, IDCANCEL);
     }
-    child(WC_BUTTON, L"OK", BS_PUSHBUTTON | WS_TABSTOP, ok_x, btn_y, BTN_W, BTN_H, IDOK);
-    child(WC_BUTTON, L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, cancel_x, btn_y, BTN_W, BTN_H, IDCANCEL);
 
     // フォント適用
     EnumChildWindows(hwnd, [](HWND ctrl, LPARAM font) -> BOOL {
