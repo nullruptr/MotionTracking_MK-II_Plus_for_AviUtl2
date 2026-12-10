@@ -148,8 +148,8 @@ private:
     void CopyRows(const std::vector<int>& rows);
     void PasteRows(const std::vector<int>& rows);
     void OnSpeedChanged();
-    void OpenList(const RECT* rect = nullptr);
-    void OpenPreTrack(const POINT* pos = nullptr);
+    void OpenList();
+    void OpenPreTrack();
     void SaveLayout();
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);

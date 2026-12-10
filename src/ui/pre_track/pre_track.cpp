@@ -344,7 +344,7 @@ LRESULT CALLBACK PreTrack::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostMessage(self->m_parent, WM_APP_PRETRACK_CHANGED, 0, 0);
         }
         // 本体へ通知し、コントロールを有効化する。
-        PostMessage(self->m_parent, WM_APP_PRETRACK_CLOSED, 0, 0);
+        SendMessage(self->m_parent, WM_APP_PRETRACK_CLOSED, 0, 0);
         if (self->m_font) DeleteObject(self->m_font);
         delete self;
         return 0;

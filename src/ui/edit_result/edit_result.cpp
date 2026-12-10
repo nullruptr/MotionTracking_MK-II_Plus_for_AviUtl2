@@ -36,6 +36,11 @@ static const wchar_t* BTN_TEXT[BTN_COUNT] = {
 bool EditResult::s_registered = false;
 EditLayout EditResult::s_layout;
 
+// 保存した矩形が画面内か
+static bool OnScreen(const RECT& r) {
+    return !IsRectEmpty(&r) && MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr;
+}
+
 int EditResult::TopHeight() const {
     return utils::FromDIP(32, m_dpi);
 }
@@ -456,9 +461,9 @@ bool EditResult::OnChar(wchar_t ch, bool repeat) {
 }
 
 // 結果一覧を開く
-void EditResult::OpenList(const RECT* rect) {
+void EditResult::OpenList() {
     if (m_list) return;
-    m_list = ResultList::Create(m_hwnd, m_tracker, m_hInst, rect);
+    m_list = ResultList::Create(m_hwnd, m_tracker, m_hInst, OnScreen(s_layout.list) ? &s_layout.list : nullptr);
     if (!m_list) return;
     EnableWindow(m_listBtn, FALSE);
     m_list->SetMarks(m_markIn, m_markOut);
@@ -468,9 +473,11 @@ void EditResult::OpenList(const RECT* rect) {
 }
 
 // Pre-track を開く
-void EditResult::OpenPreTrack(const POINT* pos) {
+void EditResult::OpenPreTrack() {
     if (m_pretrackWnd) return;
-    PreTrack* pt = PreTrack::Create(m_hwnd, m_tracker, m_hInst, m_edit_handle, 1.01, PreTrackMode::EditResult, pos);
+    POINT pos = { s_layout.pretrack.left, s_layout.pretrack.top };
+    PreTrack* pt = PreTrack::Create(m_hwnd, m_tracker, m_hInst, m_edit_handle, 1.01, PreTrackMode::EditResult,
+                                    OnScreen(s_layout.pretrack) ? &pos : nullptr);
     if (!pt) return;
     m_pretrackWnd = pt->Hwnd();
     EnableWindow(m_pretrackBtn, FALSE);
@@ -480,18 +487,13 @@ void EditResult::OpenPreTrack(const POINT* pos) {
 void EditResult::SaveLayout() {
     if (IsIconic(m_hwnd)) ShowWindow(m_hwnd, SW_RESTORE);
     EditLayout& l = s_layout;
-    l = EditLayout{};
-    l.valid = true;
-    l.calc  = m_calc;
+    l.valid        = true;
+    l.calc         = m_calc;
+    l.listOpen     = m_list != nullptr;
+    l.pretrackOpen = m_pretrackWnd != nullptr;
     GetWindowRect(m_hwnd, &l.edit);
-    if (m_list) {
-        l.listOpen = true;
-        GetWindowRect(m_list->Hwnd(), &l.list);
-    }
-    if (m_pretrackWnd && IsWindow(m_pretrackWnd)) {
-        l.pretrackOpen = true;
-        GetWindowRect(m_pretrackWnd, &l.pretrack);
-    }
+    if (l.listOpen) GetWindowRect(m_list->Hwnd(), &l.list);
+    if (l.pretrackOpen) GetWindowRect(m_pretrackWnd, &l.pretrack);
 }
 
 // 再生速度の倍率
@@ -923,6 +925,7 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         return 0;
 
     case WM_APP_PRETRACK_CLOSED:
+        if (self->m_pretrackWnd) GetWindowRect(self->m_pretrackWnd, &s_layout.pretrack);
         self->m_pretrackWnd = nullptr;
         EnableWindow(self->m_pretrackBtn, TRUE);
         return 0;
@@ -933,6 +936,7 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
 
     case WM_APP_RESULTLIST_CLOSED:
         // 結果一覧が閉じられた
+        if (self->m_list) GetWindowRect(self->m_list->Hwnd(), &s_layout.list);
         self->m_list = nullptr;
         EnableWindow(self->m_listBtn, TRUE);
         return 0;
@@ -1126,7 +1130,6 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     GetMonitorInfo(MonitorFromWindow(host ? host : parent, MONITOR_DEFAULTTONEAREST), &mi);
     // 前回の配置を復元
     const EditLayout saved = s_layout;
-    auto OnScreen = [](const RECT& r) { return MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr; };
     int x = mi.rcMonitor.left, y = mi.rcMonitor.top, w = 0, h = 0;
     UINT flags = SWP_NOSIZE;
     if (saved.valid && OnScreen(saved.edit)) {
@@ -1146,11 +1149,8 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
 
     dlg->ShowFrame(0);
     if (saved.valid) {
-        if (saved.listOpen) dlg->OpenList(OnScreen(saved.list) ? &saved.list : nullptr);
-        if (saved.pretrackOpen) {
-            POINT pt = { saved.pretrack.left, saved.pretrack.top };
-            dlg->OpenPreTrack(OnScreen(saved.pretrack) ? &pt : nullptr);
-        }
+        if (saved.listOpen) dlg->OpenList();
+        if (saved.pretrackOpen) dlg->OpenPreTrack();
     }
     SetFocus(hwnd);
 
