@@ -391,7 +391,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                         smoothPolyorder
                     );
                     if (!ok) {
-                        MessageBox(hwnd, TEXT("Failed to save Alias"), TEXT("Error"), MB_OK);
+                        MessageBox(hwnd, TEXT("Failed to save Alias"), TEXT("Operation Error"), MB_OK);
                     }
                     EnableOperationButtons(hwnd, TRUE);
                     return 0;
@@ -527,7 +527,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                 {
                     EnableOperationButtons(hwnd, FALSE);
                     if (!self->m_tracker.HasResult()) {
-                        MessageBoxA(nullptr, "No tracking result found", "Operational Error", MB_OK);
+                        MessageBoxA(nullptr, "No tracking result found", "Operation Error", MB_OK);
                         SetFocus(nullptr);
                         EnableOperationButtons(hwnd, TRUE);
                         return 0;
@@ -642,10 +642,10 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                         if (error && noRoom) {
                             int answer = MessageBoxW(hwnd,
                                 config->translate(config, L"There is not enough space to extend the selected object.\nDo you want to place it as Create New from Selected Object?"),
-                                L"Update failed", MB_YESNO | MB_ICONWARNING);
+                                L"Operation Error", MB_YESNO | MB_ICONWARNING);
                             error = answer == IDYES ? apply(true) : nullptr;
                         }
-                        if (error) MessageBoxW(hwnd, config->translate(config, error), L"Insert failed", MB_OK | MB_ICONWARNING);
+                        if (error) MessageBoxW(hwnd, config->translate(config, error), L"Operation Error", MB_OK | MB_ICONWARNING);
                         SetFocus(nullptr);
                         EnableOperationButtons(hwnd, TRUE);
                         return 0;
@@ -665,7 +665,7 @@ LRESULT CALLBACK MainFrame::wnd_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
                     if (!ok)
                         MessageBoxW(hwnd,
                             L"Failed to insert object.",
-                            L"Insert failed", MB_OK | MB_ICONERROR);
+                            L"Operation Error", MB_OK | MB_ICONERROR);
                     SetFocus(nullptr);
                     EnableOperationButtons(hwnd, TRUE);
                     return 0;

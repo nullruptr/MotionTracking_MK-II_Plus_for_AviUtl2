@@ -274,7 +274,7 @@ namespace {
 
 void Tracker::ShowResultWindow(EDIT_HANDLE* edit, double wndScale) {
     if (m_track_result.empty()) {
-        MessageBoxA(nullptr, "No tracking result found", "Operational Error", MB_OK);
+        MessageBoxA(nullptr, "No tracking result found", "Operation Error", MB_OK);
         return;
     }
 
@@ -723,7 +723,7 @@ bool Tracker::MBModelNotFound() {
         std::wstring wpath(wlen, L'\0');
         MultiByteToWideChar(CP_UTF8, 0, concatenateStr.c_str(), -1, wpath.data(), wlen);
         std::wstring msg = TEXT("Model Not Found\n\nExpected Model Path:\n") + wpath;
-        MessageBox(NULL, msg.c_str(), TEXT("Error"), MB_OK | MB_ICONERROR);
+        MessageBox(NULL, msg.c_str(), TEXT("Operation Error"), MB_OK | MB_ICONERROR);
         m_v_modelPath.clear();
         return false;
     }
