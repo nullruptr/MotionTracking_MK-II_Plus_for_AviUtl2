@@ -1,5 +1,14 @@
 # ビルド方法
 
+<table>
+	<thead>
+		<tr>
+			<th style="text-align:center"><a href="HOWTOBUILD.md">English</a></th>
+			<th style="text-align:center">日本語</th>
+		</tr>
+	</thead>
+</table>
+
 以下では、Windows上でMSVCを用いてビルドする手順(Release版/Debug版共通)を説明します。
 
 ### 必要なもの
@@ -73,8 +82,8 @@ poetry run conan profile detect --force
 
 なお、実際にビルドで使用するホスト側(host context)のプロファイルは、リポジトリに同梱されている以下のファイルを使用します(手動での作成は不要です)。
 
-- Release版: [`profiles/msvc-release`](profiles/msvc-release)
-- Debug版: [`profiles/msvc-debug`](profiles/msvc-debug)
+- Release版: [`profiles/msvc-release`](../profiles/msvc-release)
+- Debug版: [`profiles/msvc-debug`](../profiles/msvc-debug)
 
 ### 4. MSVC でのビルド
 

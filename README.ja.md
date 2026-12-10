@@ -1,5 +1,14 @@
 # MotionTracking MK-II Plus for AviUtl2
 
+<table>
+	<thead>
+		<tr>
+			<th style="text-align:center"><a href="README.md">English</a></th>
+			<th style="text-align:center">日本語</th>
+		</tr>
+	</thead>
+</table>
+
 AviUtl ExEdit2 でオブジェクトトラッキングを行うプラグイン
 
 ## 必要動作環境
@@ -251,7 +260,7 @@ Edit Result / Select Object / View Result で表示されるウィンドウの�
 
 ## ソースからのビルド
 
-`.github/workflows/build.yml`をご覧ください。
+[HOWTOBUILD.ja.md](.github/HOWTOBUILD.ja.md) をご覧ください。
 
 ## バグ報告
 

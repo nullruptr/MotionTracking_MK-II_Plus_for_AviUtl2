@@ -1,5 +1,14 @@
 # MotionTracking MK-II Plus for AviUtl2
 
+<table>
+	<thead>
+		<tr>
+			<th style="text-align:center">English</th>
+			<th style="text-align:center"><a href="README.ja.md">日本語</a></th>
+		</tr>
+	</thead>
+</table>
+
 AviUtl ExEdit2 object tracking (rubbish) plugin based on LKT/optical flow.
 
 ## System Requirements
@@ -252,7 +261,7 @@ Because the window size is forcibly changed from outside, there is a bug where t
 
 ## Building From Source
 
-Please see `.github/workflows/build.yml`.
+Please see [HOWTOBUILD.md](.github/HOWTOBUILD.md).
 
 ## Bug Report
 

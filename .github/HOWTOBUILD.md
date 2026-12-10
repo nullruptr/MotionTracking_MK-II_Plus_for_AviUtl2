@@ -1,5 +1,14 @@
 # How to Build
 
+<table>
+	<thead>
+		<tr>
+			<th style="text-align:center">English</th>
+			<th style="text-align:center"><a href="HOWTOBUILD.ja.md">日本語</a></th>
+		</tr>
+	</thead>
+</table>
+
 Below are the steps to build with MSVC on Windows (both Release and Debug).
 
 ### Prerequisites
@@ -73,8 +82,8 @@ poetry run conan profile detect --force
 
 The host-context profiles actually used for the build are already provided in the repository, so you don't need to create them yourself:
 
-- Release: [`profiles/msvc-release`](profiles/msvc-release)
-- Debug: [`profiles/msvc-debug`](profiles/msvc-debug)
+- Release: [`profiles/msvc-release`](../profiles/msvc-release)
+- Debug: [`profiles/msvc-debug`](../profiles/msvc-debug)
 
 ### 4. Build with MSVC
 
