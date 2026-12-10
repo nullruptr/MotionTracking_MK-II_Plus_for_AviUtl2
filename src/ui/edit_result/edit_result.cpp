@@ -37,7 +37,7 @@ bool EditResult::s_registered = false;
 EditLayout EditResult::s_layout;
 
 int EditResult::TopHeight() const {
-    return utils::FromDIP(60, m_dpi);
+    return utils::FromDIP(32, m_dpi);
 }
 
 int EditResult::TrackbarHeight() const {
@@ -767,11 +767,10 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             SetWindowPos(self->m_pretrackBtn, nullptr, DIP(430), ey, DIP(80), DIP(22), SWP_NOZORDER);
             SetWindowPos(self->m_previewChk, nullptr, DIP(518), ey, DIP(140), DIP(22), SWP_NOZORDER);
 
-            // 上2段目: 色
-            int cy = DIP(33);
-            SetWindowPos(self->m_hueLabel, nullptr, DIP(8), cy + DIP(3), DIP(44), DIP(20), SWP_NOZORDER);
-            SetWindowPos(self->m_hueBar, nullptr, DIP(52), cy, DIP(180), DIP(24), SWP_NOZORDER);
-            SetWindowPos(self->m_hueText, nullptr, DIP(234), cy + DIP(3), DIP(32), DIP(20), SWP_NOZORDER);
+            // 上: 色
+            SetWindowPos(self->m_hueLabel, nullptr, DIP(666), ey + DIP(3), DIP(28), DIP(20), SWP_NOZORDER);
+            SetWindowPos(self->m_hueBar, nullptr, DIP(696), ey, DIP(180), DIP(24), SWP_NOZORDER);
+            SetWindowPos(self->m_hueText, nullptr, DIP(878), ey + DIP(3), DIP(32), DIP(20), SWP_NOZORDER);
 
             // 下: スライダー
             int h   = self->TrackbarHeight();
