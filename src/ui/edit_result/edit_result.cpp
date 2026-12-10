@@ -700,13 +700,6 @@ void EditResult::DrawResult(HDC hdc, const View& v) {
     SelectObject(src, old_bm);
     DeleteObject(bm);
     DeleteDC(src);
-
-    SetBkMode(hdc, TRANSPARENT);
-    HGDIOBJ old_font = SelectObject(hdc, m_font);
-    SetTextColor(hdc, color);
-    const wchar_t* text = found ? L"OK" : L"ERROR";
-    TextOutW(hdc, v.x + 6, v.y + 4, text, lstrlenW(text));
-    SelectObject(hdc, old_font);
 }
 
 void EditResult::Paint(HDC hdc) {
@@ -955,7 +948,6 @@ LRESULT CALLBACK EditResult::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         PostMessage(self->m_parent, WM_APP_EDITRESULT_CLOSED, 0, 0);
         self->StopPlay();
         self->m_tracker->EndTrack();
-        if (self->m_font) DeleteObject(self->m_font);
         if (self->m_labelFont) DeleteObject(self->m_labelFont);
         delete self;
         return 0;
@@ -1024,11 +1016,6 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
         return nullptr;
     }
 
-    dlg->m_font = CreateFontW(
-        -utils::FromDIP(16, dlg->m_dpi), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
-        L"Yu Gothic UI");
     dlg->m_labelFont = CreateFontW(
         -utils::FromDIP(12, dlg->m_dpi), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -1138,7 +1125,7 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     HWND host = edit_handle->get_host_app_window();
     MONITORINFO mi = { sizeof(mi) };
     GetMonitorInfo(MonitorFromWindow(host ? host : parent, MONITOR_DEFAULTTONEAREST), &mi);
-    // 前回の配置を復元。画面外なら無視
+    // 前回の配置を復元
     const EditLayout saved = s_layout;
     auto OnScreen = [](const RECT& r) { return MonitorFromRect(&r, MONITOR_DEFAULTTONULL) != nullptr; };
     int x = mi.rcMonitor.left, y = mi.rcMonitor.top, w = 0, h = 0;
@@ -1146,7 +1133,7 @@ EditResult* EditResult::Create(HWND parent, Tracker* tracker, HINSTANCE hInst, E
     if (saved.valid && OnScreen(saved.edit)) {
         x = saved.edit.left;
         y = saved.edit.top;
-        // Wnd Scale の計算値が同じなら、大きさも復元
+        // 計算サイズが同じなら大きさも復元
         if (saved.calc.cx == dlg->m_calc.cx && saved.calc.cy == dlg->m_calc.cy) {
             w = saved.edit.right - saved.edit.left;
             h = saved.edit.bottom - saved.edit.top;

@@ -66,7 +66,6 @@ private:
     HWND         m_hueText       = nullptr;
     HWND         m_trackLabel  = nullptr; // "Track"
     HWND         m_buttons[17] = {};      // 再生・コマ送り・Track のボタン
-    HFONT        m_font        = nullptr;
     HFONT        m_labelFont   = nullptr;
     Tracker*     m_tracker     = nullptr;
     EDIT_HANDLE* m_edit_handle = nullptr;
