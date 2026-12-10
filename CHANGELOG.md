@@ -1,5 +1,45 @@
 # CHANGELOG
 
+## r114_6
+
+- SDK を更新。2.1.18b以降をサポートする。
+
+### メニュー
+
+- メニュー画面をスクロールできるようにした。
+- 一部メニュー内容をまとめ、開閉機構を実装。
+- 新機能、Edit Result を実装。結果を新規に解析、編集できるようにした。また、Select Object, Analyze, View Result 相当の機能を Edit Result に移植した。
+- 解析区間を、以下の範囲で設定できるように変更。また、Set, Clear Range のボタンを追加。
+    - 全区間
+    - 選択区間
+    - 選択中のオブジェクト区間
+- 以下の項目を Legacy Flow に移動
+    - Method
+    - Hue
+    - Pre-track
+    - Select Object
+    - Analyze
+    - View Result
+
+- [MotionTracking MK-II Plus の r124 の新機能](https://github.com/Mr-Ojii/MotionTracking_MK-II_Plus/tree/r124#save-exo-options)を参考に、`As Sub-filter/部分フィルタ？` を削除し、Insert 種別を Type にまとめた。r124 より、フィルタ効果として Insert できる機能を実装。また、既存のオブジェクトを更新、または参照し、新規に Insert する機能を実装。まとめると、以下の出力タイプとなる。
+    - Graphic
+    - Sub-Filter
+    - Filter effect
+    - Update Selected Object
+    - Create New from Selected Object
+
+### 処理
+
+- Insert の試行回数を100回から、選択レイヤーから layer_max + 1 のレイヤーまでに変更
+- 1 フレーム先の画像を基に解析していた不具合を修正
+- Select Object した後に、解析区間が変更されていた場合、変更前の解析区間で解析していたので、メッセージを表示し、範囲が変わった旨を伝えるように変更。
+
+### Pre-track
+
+- Pre-track(Pre-track: HSV Cvt, Pre-track: BGSubtraction) 機能を移植。[AviUtl 用 モーショントラッキングプラグイン(MotionTracking MK-II Plus)のヘルパープラグイン](https://github.com/Mr-Ojii/MotionTracking_MK-II_Plus/blob/r124/README.ja.md#%E3%83%98%E3%83%AB%E3%83%91%E3%83%BC%E3%83%97%E3%83%A9%E3%82%B0%E3%82%A4%E3%83%B3)を AviUtl2 で使えるようにした。また、プラグインは分離せずに実装した。
+- AviUtl2 と AviUtl の色情報の取り扱い方法の違いに伴い、HSV の色合いが変更。
+- 上記理由に伴い、AviUtl 版の HSV の色合いにできるよう、HSV Cvt に、`HSV (AviUtl)` を追加。
+
 ## r114_5
 
 - 解析処理後の震えを抑制する機能を追加
